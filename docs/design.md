@@ -8,7 +8,7 @@ This document selects and verifies a baseline for the [specification](specificat
 
 **Not possible under these assumptions:** allowing both sides of a partition to keep independently succeeding on arbitrary operations on the same key while preserving real-time order. A write could complete on one side before the other begins a read, with no way for that read to distinguish the write from no write. A unilateral local read has the same problem when a write completes elsewhere. Quorum thresholds use configured membership, not the set of currently reachable replicas. No deadline or progress guarantee follows from the safety proof, even with a reachable majority; progress also requires working storage and timely communication. HLCs and vector clocks can describe order or causality but do not by themselves establish quorum durability or freshness.
 
-**Not yet verified:** the Go implementation, membership and identity provisioning, transport and response correlation, behavior on the target filesystem, crash/reopen integration, permanent disk loss or restoration from an older image, replica replacement, and dynamic membership. The background reconciliation and repair protocol remains open; quorum safety does not prove that every healthy replica will catch up. A replica must fail closed rather than reappear with state older than its durable acknowledgments. Changes to membership or to the retention rule need a new safety argument.
+**Not yet verified:** the Go implementation, membership and identity provisioning, transport and response correlation, behavior on the target filesystem, crash/reopen integration, permanent disk loss or restoration from an older image, replica replacement, and dynamic membership. The [feasibility construction](feasibility.md) separates quorum safety from conditional progress of background reconciliation. A replica must fail closed rather than reappear with state older than its durable acknowledgments. Changes to membership or to the retention rule need a new safety argument.
 
 ## Protocol
 
@@ -40,18 +40,23 @@ Each successful operation establishes a majority floor: at response time each me
 
 Order successful operations by tag. A mutation with an unknown outcome is pending in the model's history of effects. If a successful read exposes such a mutation, include it in the sequential completion. At each tag, put the unique originating mutation before its reads; order tied reads by invocation time and then operation ID. Older completed operations cannot be reordered after later invocations under this construction. Every read returns the entry of the last preceding mutation, or the initial state if there is none. Write-back cannot invent a value. Removing a live tombstone without an equivalent ordering floor would instead allow an older delayed Put to recreate the value.
 
-[QuorumRegister.lean](../formal/QuorumRegister.lean) uses only Lean's standard library. With [Elan](https://github.com/leanprover/elan) installed, run the following from the repository root. The [toolchain file](../formal/lean-toolchain) selects Lean 4.24.0:
+[QuorumRegister.lean](../formal/QuorumRegister.lean) proves the register theorem; [Protocol.lean](../formal/Protocol.lean) constructs its premises from accepted event histories and proves conditional repair convergence. Both use only Lean's standard library. With [Elan](https://github.com/leanprover/elan) installed, run the following from the repository root. The [toolchain file](../formal/lean-toolchain) selects Lean 4.24.0:
 
 ```sh
-cd formal
-lean -DwarningAsError=true QuorumRegister.lean
+(
+  cd formal || exit
+  model_dir=$(mktemp -d) || exit
+  trap 'rm -f "$model_dir/QuorumRegister.olean"; rmdir "$model_dir"' EXIT
+  lean -DwarningAsError=true -o "$model_dir/QuorumRegister.olean" QuorumRegister.lean &&
+    LEAN_PATH="$model_dir" lean -DwarningAsError=true Protocol.lean
+)
 ```
 
-| Checked in Lean | Boundary |
+| Checked in `QuorumRegister.lean` | Boundary of the abstract register |
 | --- | --- |
 | `Quorum.intersects`, `nextRound_larger`, `orderTag_injective`, `Run.writes_unique` | Fixed membership and distinct, durable per-writer reservations are assumptions. The arithmetic and tag uniqueness given those reservations are proved. |
 | `replica_monotone`, `install_older`, `install_replay`, `Run.state_origin`, `Run.same_tag_same_entry`, `Run.read_origin` | Atomic durable install and authenticated message provenance are modeled. Tarp publication, recovery, maintenance, and the transport must refine those assumptions; they are not proved by Lean. |
 | `Run.unanimous_certifies`, `Run.response_certifies`, `Run.respects_real_time`, `Run.linearizable` | Fresh queries, phase bounds, and truthful durable acknowledgments are assumptions of a well-formed run. The proof constructs a sorted, legal sequential history for each finite run of one key, including any needed pending mutation, and proves real-time precedence. |
 | `skipping_writeback_on_a_mixed_quorum_is_unsafe`, `forgetting_tombstone_resurrects_value`, `delayed_mutations_and_replay` | Concrete cases for an unsafe read shortcut, loss of a deletion fence, late Put/Delete, and replay. No proof of a tombstone reclamation protocol. |
 
-The model does not prove liveness, arbitrary crash recovery, dynamic membership, an end-to-end Go implementation, or multi-key transactions. Logical time is used only to describe event order, not as a distributed clock.
+The [construction and proof scope](feasibility.md#checked-construction) distinguish the premises derived by the event machine from external durability and delivery assumptions. The combined models do not prove unconditional liveness, arbitrary crash recovery, dynamic membership, an end-to-end Go implementation, or multi-key transactions. Logical time describes event order; it is not a distributed clock.

@@ -9,12 +9,13 @@ The [glossary](glossary.md) governs vocabulary in the API, code, and documentati
 - A Keyspace is a logical namespace selected by a caller-provided string. The identity of a key is the pair `(Keyspace, key)`. Identical key bytes in different Keyspaces refer to independent records, so multiple applications can share a cluster. Knot does not inherit Hitch's numeric Keyspace IDs or assume its authorization rules.
 - Logical keys and values are opaque bytes (`[]byte` in Go, `bytes` in Protobuf). Knot does not interpret their contents or implement application business logic.
 - A read returns the current value or confirmed absence. A Put replaces the value; a Delete makes the key absent. An empty value is not a deletion. A Delete takes its place in the key's order even if the key was already absent. These are behavioral terms, not final RPC names.
+- Admission has finite limits: encoded storage records (including keys, tags, deletion markers, and writer reservations) and transmitted RPC messages must fit their respective limits. If the next order tag cannot be represented, reject the mutation without wrapping, resetting, or reusing a tag. Exact limits and wire representations are not specified here.
 
 ## Consistency and failure
 
 Reads, writes, and deletes on the same `(Keyspace, key)` are **linearizable**, regardless of the replica the client contacts. When one operation completes before the next begins, their order must reflect that real-time order. Concurrent operations must admit one legal order: a read returns the state after the last preceding mutation in that order. Knot does not guarantee atomicity or a shared order across keys.
 
-Full replication also requires convergence: after communication is restored and mutations stop, every healthy replica must eventually hold the latest ordered state for every key, including tombstones. Quorum success alone does not ensure this. Knot must reconcile and repair replicas in the background without relying on further client requests.
+Full replication also requires convergence. Once mutations settle and no higher-tag entries are still in flight, every healthy replica must eventually hold the greatest installed entry for every key, including tombstones. This requires a surviving source for each entry, healthy storage with capacity, and fair communication and repair opportunities. Quorum success alone does not ensure this. Knot must reconcile and repair replicas in the background without relying on further client requests. This does not promise to reconstruct lost state or finish by a deadline.
 
 An older tagged Put arriving late must not resurrect a deleted value, and an older tagged Delete must not erase a newer Put. Replaying a tagged mutation, including delivery along a different path, must not apply it twice. Replication and repair propagate an existing tagged state, not a new client mutation. These rules do not impose an invocation order on genuinely overlapping client mutations.
 
@@ -28,7 +29,7 @@ Tarp owns local persistence, caching, and physical compaction. Knot owns Keyspac
 
 ## API, identity, and configuration
 
-Implement Knot in Go, using the standard library where possible. Use Tarp, ConnectRPC, Protocol Buffers, and Prometheus; justify any additional dependency against its need and available alternatives.
+Implement Knot in Go with the standard library and Tarp, ConnectRPC, Protocol Buffers, and Prometheus as the direct product dependency set. Buf and Lean are development tools. The [feasibility construction](feasibility.md) explains how the selected APIs compose under stated assumptions; it does not claim each dependency is indispensable, that there are no transitive dependencies, or that a Go implementation has been verified.
 
 The external API uses ConnectRPC over mTLS. As in [Hitch's transport and identity design](https://github.com/anaregdesign/hitch/blob/main/docs/specification.md#transport-and-identity), distribute a common cluster CA trust bundle, but provision each node instance with its own certificate and private key. Never share node private keys. The Go SDK accepts one or more endpoints. In Kubernetes, typically configure a single Service DNS name and leave replica discovery to Kubernetes. If each node terminates mTLS, include that Service DNS name in each node's certificate DNS SAN. A shared DNS SAN is not a substitute for individual node identity.
 

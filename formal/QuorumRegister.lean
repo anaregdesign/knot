@@ -63,16 +63,13 @@ def nextRound (n observed reserved : Nat) : Nat :=
 theorem nextRound_larger (writer : Fin n) (observed reserved : Nat) :
     reserved < nextRound n observed reserved ∧
       observed < orderTag writer (nextRound n observed reserved) := by
-  have last := Nat.le_max_right (observed / n) reserved
-  have first := Nat.le_max_left (observed / n) reserved
-  have blocks := Nat.mul_le_mul_right n (Nat.succ_le_succ first)
-  rw [Nat.succ_mul] at blocks
   have positive : 0 < n := Nat.zero_lt_of_lt writer.isLt
-  have rem := Nat.mod_lt observed positive
-  have quotient := Nat.mod_add_div' observed n
-  unfold orderTag nextRound
-  change observed / n * n + n ≤ (max (observed / n) reserved + 1) * n at blocks
-  omega
+  have reservedLt : reserved < nextRound n observed reserved :=
+    Nat.lt_succ_of_le (Nat.le_max_right _ _)
+  have quotientLt : observed / n < nextRound n observed reserved :=
+    Nat.lt_succ_of_le (Nat.le_max_left _ _)
+  have observedLt := (Nat.div_lt_iff_lt_mul positive).mp quotientLt
+  exact ⟨reservedLt, Nat.lt_of_lt_of_le observedLt (by unfold orderTag; omega)⟩
 
 structure Entry where
   tag : Nat
@@ -273,16 +270,32 @@ def Before (a b : Fin m) : Prop :=
 theorem before_trans {a b c : Fin m} (ab : run.Before a b) (bc : run.Before b c) :
     run.Before a c := by
   unfold Before at *
-  omega
+  rcases ab with tag | ⟨tag, kind | ⟨kind, start | ⟨start, id⟩⟩⟩ <;>
+    rcases bc with tag' | ⟨tag', kind' | ⟨kind', start' | ⟨start', id'⟩⟩⟩
+  all_goals first
+    | exact Or.inl (by omega)
+    | exact Or.inr ⟨by omega, Or.inl (by omega)⟩
+    | exact Or.inr ⟨by omega, Or.inr ⟨by omega, Or.inl (by omega)⟩⟩
+    | exact Or.inr ⟨by omega, Or.inr ⟨by omega, Or.inr ⟨by omega, by omega⟩⟩⟩
 
 theorem before_irrefl (o : Fin m) : ¬ run.Before o o := by
   unfold Before
   omega
 
 theorem before_total {a b : Fin m} (different : a ≠ b) : run.Before a b ∨ run.Before b a := by
-  have ids : a.val ≠ b.val := fun eq => different (Fin.ext eq)
-  unfold Before
-  omega
+  rcases Nat.lt_trichotomy (run.op a).entry.tag (run.op b).entry.tag with lt | tag | gt
+  · exact Or.inl (Or.inl lt)
+  · rcases Nat.lt_trichotomy (kindRank (run.op a).kind) (kindRank (run.op b).kind) with lt | kind | gt
+    · exact Or.inl (Or.inr ⟨tag, Or.inl lt⟩)
+    · rcases Nat.lt_trichotomy (run.op a).start (run.op b).start with lt | start | gt
+      · exact Or.inl (Or.inr ⟨tag, Or.inr ⟨kind, Or.inl lt⟩⟩)
+      · rcases Nat.lt_trichotomy a.val b.val with lt | eq | gt
+        · exact Or.inl (Or.inr ⟨tag, Or.inr ⟨kind, Or.inr ⟨start, lt⟩⟩⟩)
+        · exact False.elim (different (Fin.ext eq))
+        · exact Or.inr (Or.inr ⟨tag.symm, Or.inr ⟨kind.symm, Or.inr ⟨start.symm, gt⟩⟩⟩)
+      · exact Or.inr (Or.inr ⟨tag.symm, Or.inr ⟨kind.symm, Or.inl gt⟩⟩)
+    · exact Or.inr (Or.inr ⟨tag.symm, Or.inl gt⟩)
+  · exact Or.inr (Or.inl gt)
 
 theorem respects_real_time {a b : Fin m} {t : Nat} (response : (run.op a).response = some t)
     (later : t < (run.op b).start) : run.Before a b := by
@@ -326,18 +339,39 @@ theorem read_is_legal {r : Fin m} (read : (run.op r).kind = .read) {t : Nat}
     · exact Or.inl (run.writes_unique hx write eq)
     · exact Or.inr (Or.inl (by omega))
 
-private noncomputable def keptBool (o : Fin m) : Bool :=
-  @decide (run.Kept o) (Classical.propDecidable _)
+private def keptBool (o : Fin m) : Bool :=
+  (run.op o).response.isSome ||
+    (decide ((run.op o).kind = .write) && (List.finRange m).any fun r =>
+      decide ((run.op r).kind = .read) && (run.op r).response.isSome &&
+        decide ((run.op r).entry.tag = (run.op o).entry.tag))
 
-private noncomputable def leBool (a b : Fin m) : Bool :=
-  @decide (a = b ∨ run.Before a b) (Classical.propDecidable _)
+private theorem keptBool_spec (o : Fin m) : run.keptBool o = true ↔ run.Kept o := by
+  have inRange (r : Fin m) : r ∈ List.finRange m := List.mem_ofFn.mpr ⟨r, rfl⟩
+  simp only [keptBool, Kept, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    Option.isSome_iff_exists, List.any_eq_true, inRange, true_and]
+  constructor
+  · intro h
+    rcases h with response | ⟨write, r, ⟨read, t, response⟩, tag⟩
+    · exact Or.inl response
+    · exact Or.inr ⟨write, r, t, read, response, tag⟩
+  · intro h
+    rcases h with response | ⟨write, r, t, read, response, tag⟩
+    · exact Or.inl response
+    · exact Or.inr ⟨write, r, ⟨read, t, response⟩, tag⟩
 
-noncomputable def linearization : List (Fin m) :=
+private instance (a b : Fin m) : Decidable (run.Before a b) := by
+  unfold Before
+  infer_instance
+
+private def leBool (a b : Fin m) : Bool :=
+  decide (a = b ∨ run.Before a b)
+
+def linearization : List (Fin m) :=
   ((List.finRange m).filter run.keptBool).mergeSort run.leBool
 
 private theorem mem_linearization (o : Fin m) : o ∈ run.linearization ↔ run.Kept o := by
   have mem : o ∈ List.finRange m := List.mem_ofFn.mpr ⟨o, rfl⟩
-  simp [linearization, keptBool, mem]
+  simp [linearization, mem, run.keptBool_spec]
 
 private theorem sorted_linearization : run.linearization.Pairwise run.Before := by
   have ordered := List.sorted_mergeSort (le := run.leBool)
