@@ -14,6 +14,8 @@ The [glossary](glossary.md) governs vocabulary in the API, code, and documentati
 
 Reads, writes, and deletes on the same `(Keyspace, key)` are **linearizable**, regardless of the replica the client contacts. When one operation completes before the next begins, their order must reflect that real-time order. Concurrent operations must admit one legal order: a read returns the state after the last preceding mutation in that order. Knot does not guarantee atomicity or a shared order across keys.
 
+Full replication also requires convergence: after communication is restored and mutations stop, every healthy replica must eventually hold the latest ordered state for every key, including tombstones. Quorum success alone does not ensure this. Knot must reconcile and repair replicas in the background without relying on further client requests.
+
 An older tagged Put arriving late must not resurrect a deleted value, and an older tagged Delete must not erase a newer Put. Replaying a tagged mutation, including delivery along a different path, must not apply it twice. Replication and repair propagate an existing tagged state, not a new client mutation. These rules do not impose an invocation order on genuinely overlapping client mutations.
 
 If a Store cannot establish freshness, it must report failure rather than return a stale value or stale absence as success. A client timeout is not proof that a mutation did not take effect. Distinguish a known rejection from an unknown outcome; a retry after an unknown outcome must not silently submit a new mutation. A circuit breaker limits repeated attempts to unresponsive peers without weakening or redefining the conditions for success.
