@@ -1,0 +1,57 @@
+# Knot specification
+
+Knot is a general-purpose, highly available key-value store in the same family as Hitch. Hitch replicates shards with Raft; Knot has neither a fixed leader nor sharding. Each replica holds the full data set across all Keyspaces. Full replication does not require every replica to acknowledge an operation before it can succeed.
+
+The [glossary](glossary.md) governs vocabulary in the API, code, and documentation. The [design decisions](design.md) describe the selected design, its assumptions, and the scope of the Lean proof.
+
+## Data and operations
+
+- A Keyspace is a logical namespace selected by a caller-provided string. The identity of a key is the pair `(Keyspace, key)`. Identical key bytes in different Keyspaces refer to independent records, so multiple applications can share a cluster. Knot does not inherit Hitch's numeric Keyspace IDs or assume its authorization rules.
+- Logical keys and values are opaque bytes (`[]byte` in Go, `bytes` in Protobuf). Knot does not interpret their contents or implement application business logic.
+- A read returns the current value or confirmed absence. A Put replaces the value; a Delete makes the key absent. An empty value is not a deletion. A Delete takes its place in the key's order even if the key was already absent. These are behavioral terms, not final RPC names.
+
+## Consistency and failure
+
+Reads, writes, and deletes on the same `(Keyspace, key)` are **linearizable**, regardless of the replica the client contacts. When one operation completes before the next begins, their order must reflect that real-time order. Concurrent operations must admit one legal order: a read returns the state after the last preceding mutation in that order. Knot does not guarantee atomicity or a shared order across keys.
+
+An older tagged Put arriving late must not resurrect a deleted value, and an older tagged Delete must not erase a newer Put. Replaying a tagged mutation, including delivery along a different path, must not apply it twice. Replication and repair propagate an existing tagged state, not a new client mutation. These rules do not impose an invocation order on genuinely overlapping client mutations.
+
+If a Store cannot establish freshness, it must report failure rather than return a stale value or stale absence as success. A client timeout is not proof that a mutation did not take effect. Distinguish a known rejection from an unknown outcome; a retry after an unknown outcome must not silently submit a new mutation. A circuit breaker limits repeated attempts to unresponsive peers without weakening or redefining the conditions for success.
+
+## Storage and maintenance
+
+Tarp is the source of truth for each replica's local durable state. Use Tarp's LRU to reduce storage I/O and minimize read latency without weakening consistency. A cache hit is evidence of local state, not cluster freshness.
+
+Tarp owns local persistence, caching, and physical compaction. Knot owns Keyspace isolation, replicated ordering and acknowledgments, the metadata for ordered deletions, and decisions about when that metadata can be discarded. Knot schedules explicit compaction, including key-ordered compaction, in the background when CPU and I/O headroom permit. Foreground operations take priority. Tarp's automatic incremental maintenance is separate from this scheduling. Neither path may lose the state needed to reject stale mutations.
+
+## API, identity, and configuration
+
+Implement Knot in Go, using the standard library where possible. Use Tarp, ConnectRPC, Protocol Buffers, and Prometheus; justify any additional dependency against its need and available alternatives.
+
+The external API uses ConnectRPC over mTLS. As in [Hitch's transport and identity design](https://github.com/anaregdesign/hitch/blob/main/docs/specification.md#transport-and-identity), distribute a common cluster CA trust bundle, but provision each node instance with its own certificate and private key. Never share node private keys. The Go SDK accepts one or more endpoints. In Kubernetes, typically configure a single Service DNS name and leave replica discovery to Kubernetes. If each node terminates mTLS, include that Service DNS name in each node's certificate DNS SAN. A shared DNS SAN is not a substitute for individual node identity.
+
+Receive all external Store settings through environment variables. Following [Flashlight's configuration schema](https://github.com/anaregdesign/flashlight/blob/main/server/internal/config/schema.go), keep each variable's name, type, requiredness, and default (or absence of one) together in one Go configuration source file. Do not copy Flashlight's variable names or defaults.
+
+## Observability and benchmarks
+
+Expose Prometheus metrics that distinguish replica wait, Tarp processing time, LRU hit rate, and maintenance load. Benchmark read-heavy traffic with hot keys, mixed writes and deletes, replica failure and recovery, and traffic during ordinary and key-ordered compaction. Measure throughput, p99 latency, and failure rate. Record the workload, deployment, settings, and failure or maintenance schedule so measurements are reproducible. Identify the bottleneck, improve it, and repeat under the same conditions. Numeric performance targets are not yet specified.
+
+## Development and releases
+
+| Path | Planned responsibility |
+| --- | --- |
+| `pb/` | Protobuf definitions and generated Go and ConnectRPC code |
+| `sdk/` | Go client using `pb` |
+| `store/` | KVS implementation |
+| `docs/` | Specification, design, formal model, and operations documentation |
+| `benchmarks/` | Reproducible benchmarks |
+
+Settle the specification and validate the model first. Before implementing the SDK or Store in Go, define the RPC interfaces, request and response messages, and contract-level domain model in `pb/*.proto`. These definitions are the source of truth for the interface and model; this specification and the Lean model supply the behavioral and consistency requirements. Generate Go and ConnectRPC code from the definitions, and use the same definitions in the SDK, Store, and contract tests. Change the `.proto` files first when changing the contract; never edit generated code by hand.
+
+Release `pb` and `sdk` as Go packages and `store` as a container image. Start each release from a Git tag. During `v0.x.x`, releases **do not guarantee backward compatibility** for the API, SDK, Protobuf wire format, or persistent format. Breaking changes are allowed. Do not assume that versions can run together or read data written by an older release. Remove code paths that exist only to preserve compatibility. In each Protobuf message, assign the lowest valid field numbers starting at 1 without gaps for compatibility; skip the Protobuf-prohibited range 19000 through 19999 and never use an invalid field number.
+
+Use English for repository documentation, issues, pull requests, and commit messages. Prefer short-lived branches in `type/description` form (for example `docs/initial-specification`) and Conventional Commits (for example `docs: specify Knot's initial contract`). Use standard GitHub Issue labels and link relevant work back to its issue when one exists.
+
+## Open contracts
+
+The exact RPC and error shapes, Keyspace validation and authorization, key and value limits, environment variable names and defaults, SDK endpoint selection and failover, and cluster provisioning and recovery procedures remain open. The design establishes a fixed-membership baseline; replica counts, moving membership, and production failure handling need further specification and validation. Go module boundaries, Git tag naming, whether packages and the image share a version, and the image registry remain open.
