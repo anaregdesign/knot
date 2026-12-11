@@ -51,6 +51,8 @@ Expose Prometheus metrics that distinguish replica wait, Tarp processing time, L
 
 Settle the specification and validate the model first. Before implementing the SDK or Store in Go, define the RPC interfaces, request and response messages, and contract-level domain model in `pb/*.proto`. These definitions are the source of truth for the interface and model; this specification and the Lean model supply the behavioral and consistency requirements. Generate Go and ConnectRPC code from the definitions, and use the same definitions in the SDK, Store, and contract tests. Change the `.proto` files first when changing the contract; never edit generated code by hand.
 
+Follow the [development process](development.md) to keep these artifacts in sync as requirements change.
+
 Release `pb` and `sdk` as Go packages and `store` as a container image. Start each release from a Git tag. During `v0.x.x`, releases **do not guarantee backward compatibility** for the API, SDK, Protobuf wire format, or persistent format. Breaking changes are allowed. Do not assume that versions can run together or read data written by an older release. Remove code paths that exist only to preserve compatibility. In each Protobuf message, assign the lowest valid field numbers starting at 1 without gaps for compatibility; skip the Protobuf-prohibited range 19000 through 19999 and never use an invalid field number.
 
 Use English for repository documentation, issues, pull requests, and commit messages. Prefer short-lived branches in `type/description` form (for example `docs/initial-specification`) and Conventional Commits (for example `docs: specify Knot's initial contract`). Use standard GitHub Issue labels and link relevant work back to its issue when one exists.
