@@ -40,10 +40,10 @@ Each successful operation establishes a majority floor: at response time each me
 
 Order successful operations by tag. A mutation with an unknown outcome is pending in the model's history of effects. If a successful read exposes such a mutation, include it in the sequential completion. At each tag, put the unique originating mutation before its reads; order tied reads by invocation time and then operation ID. Older completed operations cannot be reordered after later invocations under this construction. Every read returns the entry of the last preceding mutation, or the initial state if there is none. Write-back cannot invent a value. Removing a live tombstone without an equivalent ordering floor would instead allow an older delayed Put to recreate the value.
 
-[QuorumRegister.lean](formal/QuorumRegister.lean) uses only Lean's standard library. With [Elan](https://github.com/leanprover/elan) installed, run the following from the repository root. The [toolchain file](formal/lean-toolchain) selects Lean 4.24.0:
+[QuorumRegister.lean](../formal/QuorumRegister.lean) uses only Lean's standard library. With [Elan](https://github.com/leanprover/elan) installed, run the following from the repository root. The [toolchain file](../formal/lean-toolchain) selects Lean 4.24.0:
 
 ```sh
-cd docs/formal
+cd formal
 lean -DwarningAsError=true QuorumRegister.lean
 ```
 

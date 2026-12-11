@@ -45,7 +45,8 @@ Expose Prometheus metrics that distinguish replica wait, Tarp processing time, L
 | `pb/` | Protobuf definitions and generated Go and ConnectRPC code |
 | `sdk/` | Go client using `pb` |
 | `store/` | KVS implementation |
-| `docs/` | Specification, design, formal model, and operations documentation |
+| `docs/` | Specification, design, and operations documentation |
+| `formal/` | Lean model and pinned toolchain |
 | `benchmarks/` | Reproducible benchmarks |
 
 Settle the specification and validate the model first. Before implementing the SDK or Store in Go, define the RPC interfaces, request and response messages, and contract-level domain model in `pb/*.proto`. These definitions are the source of truth for the interface and model; this specification and the Lean model supply the behavioral and consistency requirements. Generate Go and ConnectRPC code from the definitions, and use the same definitions in the SDK, Store, and contract tests. Change the `.proto` files first when changing the contract; never edit generated code by hand.
