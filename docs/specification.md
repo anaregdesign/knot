@@ -33,6 +33,8 @@ The [v0 storage layout](v0.md#durable-local-state) stores each tag and state ato
 
 A writer may reserve a bounded interval of rounds durably for one key rather than publishing a reservation for every mutation. Each allocation still verifies the local durable ceiling and exceeds its fresh query and all rounds previously issued by that writer for the key. If the Store loses the in-memory position within an interval, resume above its durable ceiling, without reusing any round. This changes neither the quorum nor the durability required of an applied entry.
 
+For a replacement or reservation refill, only a successful Tarp call supplies new confirmed evidence. `NotApplied`, `Unknown`, and `Committed` errors supply no receipt or issued tag and quarantine local storage. A recognized reopen can recover a new entry or increased ceiling after such an error, without turning the failed call into an acknowledgment.
+
 The [v0 maintenance worker](v0.md#repair-and-maintenance) scans bounded pages of live entries independently of foreground requests and offers each original tagged entry to every peer on repeated sweeps. Per-peer backoff leaves later probe opportunities. Optional explicit compaction is admitted only after a foreground idle interval and a free-space check, and requests cancellation when foreground work arrives.
 
 ## API, identity, and configuration

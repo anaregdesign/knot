@@ -417,6 +417,31 @@ theorem matched_ack_durable {h : History n} {j : Join n} {a : Allocation} {p t :
   rw [installed]
   simp [record, incoming, received, Action.delivery, Finish.published]
 
+theorem failed_apply_selects_quarantined_frontier {cfg : Config} {h : History n}
+    (run : Reachable cfg h) {t p rpc : Nat} {j : Join n} {a : Allocation} {i auth : Fin n}
+    {f : Finish} (delivered : h t = .apply j a p rpc i auth f)
+    (failed : f.report ≠ .success) :
+    mode h i (t + 1) = .quarantined ∧
+      record h i j.call.key (t + 1) =
+        if f.published then (j.choice a.round).entry else record h i j.call.key t := by
+  have noAck : f.confirmedAck = false := by simp [put_ack_uses_return_not_frontier, failed]
+  have step := run t
+  simp only [Step, delivered] at step
+  have greater := step.2.2.2.2 (by simp [noAck])
+  refine ⟨by simp [mode, delivered, Action.disabled, noAck], ?_⟩
+  by_cases selected : f.published = true
+  · simp [record, incoming, delivered, Action.delivery, selected, settledRecord, placement, greater]
+  · simp [record, incoming, delivered, Action.delivery, selected]
+
+theorem failed_refill_never_issues {h : History n} {t : Nat} {j : Join n}
+    {f : Finish} {candidate : ReservationWindow} (event : h t = .reserveError j f candidate) :
+    let before := window h j.call.owner j.call.key t
+    let after := window h j.call.owner j.call.key (t + 1)
+    after.lastIssued = before.lastIssued ∧ after.retained = false ∧
+      after.ceiling = if f.published then candidate.ceiling else before.ceiling := by
+  cases f <;> simp [window, updateWindow, event, Action.replacement, Action.refill, discard,
+    Action.disabled, Finish.published]
+
 theorem recognized_reopen_preserves_frontier {cfg : Config} {h : History n} (run : Reachable cfg h)
     {i : Fin n} {t : Nat} {valid : Bool} {marker : Option V0.Bytes}
     (opened : h t = .reopen i valid marker) (k : Key) :

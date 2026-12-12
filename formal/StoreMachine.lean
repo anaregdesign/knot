@@ -30,6 +30,25 @@ def Finish.published : Finish → Bool
 
 def Finish.confirmedAck (f : Finish) : Bool := f == .confirmed
 
+inductive EngineReport where
+  | success
+  | notApplied
+  | committedError
+  | unknown
+  deriving DecidableEq
+
+/-- The selected old/new branch of an uncertain Tarp publication is not
+    available to the caller of Put. -/
+def Finish.report : Finish → EngineReport
+  | .confirmed => .success
+  | .notApplied => .notApplied
+  | .committedError => .committedError
+  | .uncertainOld | .uncertainNew => .unknown
+
+theorem put_ack_uses_return_not_frontier (f : Finish) :
+    f.confirmedAck = decide (f.report = .success) := by
+  cases f <;> rfl
+
 inductive Placement where
   | replace
   | retain

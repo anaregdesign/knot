@@ -27,6 +27,9 @@ import StoreExamples
 #print axioms Knot.Store.observed_rejection_never_dispatched
 #print axioms Knot.Store.uncertain_cannot_supply_ack
 #print axioms Knot.Store.matched_ack_durable
+#print axioms Knot.Store.put_ack_uses_return_not_frontier
+#print axioms Knot.Store.failed_apply_selects_quarantined_frontier
+#print axioms Knot.Store.failed_refill_never_issues
 #print axioms Knot.Store.recognized_reopen_preserves_frontier
 #print axioms Knot.Store.repair_does_not_change_ceilings
 #print axioms Knot.Store.same_key_same_tag
