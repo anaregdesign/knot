@@ -84,6 +84,9 @@ func (c *Client) Read(ctx context.Context, keyspace string, key []byte) (value [
 		}
 		switch result := res.Msg.GetResult().(type) {
 		case *knotv1.ReadResponse_Value:
+			if err := contract.CheckValue(result.Value); err != nil {
+				return nil, false, fmt.Errorf("invalid Knot read response: %w", err)
+			}
 			return result.Value, true, nil
 		case *knotv1.ReadResponse_Absent:
 			if result.Absent != nil {

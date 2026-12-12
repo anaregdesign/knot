@@ -1,6 +1,7 @@
 package disk
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -143,5 +144,45 @@ func TestCanceledStorageReadDoesNotQuarantine(t *testing.T) {
 	}
 	if _, err := db.Sample(t.Context(), key); err != nil {
 		t.Fatalf("canceled call poisoned later samples: %v", err)
+	}
+}
+
+func TestCompleteRecordBudget(t *testing.T) {
+	db, _ := database(t)
+	key := []byte("raw record budget fixture")
+	exact := bytes.Repeat([]byte{0xaa}, maxRecord-engineOverhead-len(key))
+	db.mu.Lock()
+	err := db.putLocked(key, exact)
+	db.mu.Unlock()
+	if err != nil {
+		t.Fatalf("at complete record budget: %v", err)
+	}
+	over := make([]byte, len(exact)+1)
+	db.mu.Lock()
+	err = db.putLocked(key, over)
+	db.mu.Unlock()
+	if !errors.Is(err, core.ErrCapacity) || errors.Is(err, core.ErrUnavailable) {
+		t.Fatalf("adapter did not reject one byte over before Tarp: %v", err)
+	}
+	got, err := db.raw.GetContext(t.Context(), key)
+	if err != nil || !bytes.Equal(got, exact) {
+		t.Fatalf("over-limit publication changed the record: bytes=%d, err=%v", len(got), err)
+	}
+}
+
+func TestMalformedEntryRecords(t *testing.T) {
+	entry := core.Entry{Tag: 1, Present: true}
+	wrongKind := entryValue(entry)
+	wrongKind[8] = 2
+	for _, raw := range [][]byte{
+		wrongKind[:8], wrongKind, entryValue(core.Entry{}),
+		entryValue(core.Entry{Tag: 1, Value: []byte{1}}),
+	} {
+		if got, err := decodeEntry(raw); !errors.Is(err, core.ErrInvalid) {
+			t.Fatalf("invalid record %x decoded as %+v, %v", raw, got, err)
+		}
+	}
+	if _, err := decodeEntryKey([]byte{entryClass, 2, 'x'}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("truncated Keyspace framing: %v", err)
 	}
 }
