@@ -1,6 +1,6 @@
 version: v2
 modules:
-  - path: pb
+  - path: proto
 lint:
   use:
     - STANDARD

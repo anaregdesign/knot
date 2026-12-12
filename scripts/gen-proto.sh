@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../pb"
 if [[ $(buf --version) != 1.72.0 ]]; then
   echo 'Knot requires Buf 1.72.0' >&2
   exit 1

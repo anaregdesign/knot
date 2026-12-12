@@ -31,3 +31,5 @@ cmp "$out/before.binpb" "$out/after.binpb"
 ```
 
 Do not suppress imports or source info for this comparison. An exact match checks the file names, package and type descriptors, service methods, options, dependencies, field numbers and source locations together. Also regenerate and compare bindings; an abstract path proof does not check an installed compiler or plugin.
+
+The complete descriptor sets matched byte for byte with Buf `1.72.0` (SHA-256 `b294a48a1d28e044e8b4d9c491d25f4bc4c9ed55b649b7f80926a10707acb9fe`). Two regenerations also matched the existing Go and ConnectRPC bindings.
