@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	connectrpc.com/connect v1.21.1
 	github.com/anaregdesign/knot/pb v0.0.0-20261212013934-289cf68aee3d
-	github.com/anaregdesign/knot/sdk v0.0.0-20261212013949-cf5c2102fbee
+	github.com/anaregdesign/knot/sdk v0.0.0-20261212014209-1f2ee150ae7f
 	github.com/anaregdesign/tarp v0.23.0
 	github.com/prometheus/client_golang v1.25.0
 )
