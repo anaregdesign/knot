@@ -4,6 +4,10 @@ import StoreExamples
 #print axioms Knot.V0.padded_message_boundary
 #print axioms Knot.V0.distinct_keyspaces_do_not_alias
 #print axioms Knot.V0.record_budget_boundary
+#print axioms Knot.V0.counted_slots_are_distinct
+#print axioms Knot.V0.wire_rejection_requires_single_detail
+#print axioms Knot.Store.matched_query_uses_original_stream
+#print axioms Knot.Store.wrong_phase_cannot_bind
 
 #check Knot.Store.projection_accepted
 #check Knot.Store.observed_success_iff_response

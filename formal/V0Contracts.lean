@@ -458,6 +458,30 @@ theorem v0_threshold_is_majority (n votes : Nat) (enough : threshold n ≤ votes
   unfold threshold at enough
   omega
 
+def countedSlots (n : Nat) (valid : Nat → Bool) : List Nat :=
+  (List.range n).filter valid
+
+theorem counted_slots_are_distinct (n : Nat) (valid : Nat → Bool) :
+    (countedSlots n valid).Nodup ∧ ∀ i, i ∈ countedSlots n valid ↔ i < n ∧ valid i = true := by
+  exact ⟨List.filter_sublist.nodup List.nodup_range, fun i => by simp [countedSlots]⟩
+
+inductive MutationDetail where
+  | unrelated | rejected | unknown | malformed
+  deriving DecidableEq
+
+def wireRejection (parsed : Bool) (details : List MutationDetail) : Bool :=
+  parsed && decide (details.filter (· != .unrelated) = [.rejected])
+
+theorem wire_rejection_requires_single_detail (parsed : Bool) (details : List MutationDetail)
+    (known : wireRejection parsed details = true) :
+    parsed = true ∧ details.filter (· != .unrelated) = [.rejected] := by
+  simpa [wireRejection] using known
+
+example : wireRejection true [.unrelated, .rejected] = true ∧
+    wireRejection true [.rejected, .rejected] = false ∧
+    wireRejection true [.rejected, .malformed] = false ∧
+    wireRejection false [.rejected] = false := by decide
+
 def retryable (kind : Kind) (unavailable : Bool) : Bool :=
   match kind with
   | .write => false

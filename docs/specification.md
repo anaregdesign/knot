@@ -49,6 +49,8 @@ Receive all external Store settings through environment variables. Following [Fl
 
 The [v0 transport contract](v0.md#authenticated-quorums) binds an ordered peer endpoint list to distinct TLS replica identities. Public credentials are a separate cluster role authorized for all v0 Keyspaces; per-Keyspace ACLs are outside v0. The SDK rotates the primary endpoint per operation, can fail over reads on unavailability, and never retries an attempted mutation at application level.
 
+Qualification must observe independent same-nonce streams on one connection, failed identity and slot checks, and an abandoned public mutation that later takes effect without a second client result. Wrong-stream rejection relies on the transport's request/response association, not on an extra field or a globally unique nonce.
+
 ## Observability and benchmarks
 
 Expose Prometheus metrics that distinguish replica wait, Tarp processing time, LRU hit rate, and maintenance load. Benchmark read-heavy traffic with hot keys, mixed writes and deletes, replica failure and recovery, and traffic during ordinary and key-ordered compaction. Measure throughput, p99 latency, and failure rate. Record the workload, deployment, settings, and failure or maintenance schedule so measurements are reproducible. Identify the bottleneck, improve it, and repeat under the same conditions. Numeric performance targets are not yet specified.

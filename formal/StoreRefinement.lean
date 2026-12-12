@@ -341,6 +341,25 @@ theorem projection_accepted {cfg : Config} {h : History n} (run : Reachable cfg 
         fun s => no_abstract_timeout h j.call.key s j.start, cert⟩
     · simp [Protocol.ValidAt, project, hx, Action.project, key]
 
+theorem matched_query_uses_original_stream {cfg : Config} {h : History n}
+    (run : Reachable cfg h) {t b : Nat} {j : Join n} {c : Call n}
+    {i slot : Fin n} {answer : Answer n Entry}
+    (chosen : queryAnswer h j t i) (reply : j.replies i = some answer)
+    (original : h answer.stream = .query c b slot) :
+    j.call = c ∧ j.start = b ∧ i = slot := by
+  simp only [queryAnswer, reply] at chosen
+  have sample := run answer.produced
+  simp only [Step, chosen.2.2] at sample
+  have exactQuery := sample.2.1.2.symm.trans original
+  cases exactQuery
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem wrong_phase_cannot_bind {answer : Answer n α} {c : Call n} {i : Fin n}
+    {rpc : Nat} {phase : V0.Phase} (wrong : answer.wire.phase ≠ phase) :
+    ¬ answer.bound c i rpc phase := by
+  intro bound
+  exact wrong (V0.checked_receipt_binding _ _ _ _ _ bound.2).2.2.2.2
+
 theorem observed_success_iff_response {cfg : Config} {h : History n} (run : Reachable cfg h)
     (k : Key) (p t stop : Nat) :
     Protocol.response (project h k) stop p = some t ↔

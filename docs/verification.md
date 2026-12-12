@@ -32,6 +32,8 @@ The [public contracts](detailed-design.md#5-boundaries-supplied-by-the-pinned-pr
 
 Evidence and assumptions are deliberately separate. Whole-record publication and recognized reopen abstract Tarp's documented old/new selector outcomes on an honest storage stack; the marker does not rule out a complete stale copy. Correct role issuance, authentic request/reply binding, non-Byzantine sender provenance, local serialization, and immutable buffer ownership must be established by the adapters and deployment. The proof does not validate Go, Protobuf, TLS, `fsync`, process/image lineage, transport retries, or the mapping of SDK read failover to a user call. Nor does it prove that real scans and timers satisfy `RepeatedPages` or `FairDelivery`. Maintenance is logically preserving under the engine's checkpoint contract; storage and release conformance, Prometheus observations, capacity, and time to recover are independent tests or measurements.
 
+The [invocation qualification contract](detailed-design.md#3-invocation-and-message-transitions) adds checks for slot enumeration, the earlier query on the exact stream, wrong phases, and unambiguous rejection parsing. `Verification.lean` prints the axiom dependencies of these refinements. They do not model an arbitrary TLS implementation or allow a synthetic wire error to establish dispatch state independently of the server transition.
+
 ## Reachable and adverse traces
 
 [`StoreExamples.lean`](../formal/StoreExamples.lean) checks traces with the kernel's `decide`, including:
