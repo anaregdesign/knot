@@ -40,15 +40,16 @@ Each successful operation establishes a majority floor: at response time each me
 
 Order successful operations by tag. A mutation with an unknown outcome is pending in the model's history of effects. If a successful read exposes such a mutation, include it in the sequential completion. At each tag, put the unique originating mutation before its reads; order tied reads by invocation time and then operation ID. Older completed operations cannot be reordered after later invocations under this construction. Every read returns the entry of the last preceding mutation, or the initial state if there is none. Write-back cannot invent a value. Removing a live tombstone without an equivalent ordering floor would instead allow an older delayed Put to recreate the value.
 
-[QuorumRegister.lean](../formal/QuorumRegister.lean) proves the register theorem; [Protocol.lean](../formal/Protocol.lean) constructs its premises from accepted event histories and proves conditional repair convergence. Both use only Lean's standard library. With [Elan](https://github.com/leanprover/elan) installed, run the following from the repository root. The [toolchain file](../formal/lean-toolchain) selects Lean 4.24.0:
+[QuorumRegister.lean](../formal/QuorumRegister.lean) proves the register theorem; [Protocol.lean](../formal/Protocol.lean) constructs its premises from accepted event histories and proves conditional repair convergence. [V0Contracts.lean](../formal/V0Contracts.lean) checks the concrete [v0 design decisions](v0.md). The models use only Lean's standard library. With [Elan](https://github.com/leanprover/elan) installed, run the following from the repository root. The [toolchain file](../formal/lean-toolchain) selects Lean 4.24.0:
 
 ```sh
 (
   cd formal || exit
   model_dir=$(mktemp -d) || exit
-  trap 'rm -f "$model_dir/QuorumRegister.olean"; rmdir "$model_dir"' EXIT
+  trap 'rm -f "$model_dir/QuorumRegister.olean" "$model_dir/Protocol.olean"; rmdir "$model_dir"' EXIT
   lean -DwarningAsError=true -o "$model_dir/QuorumRegister.olean" QuorumRegister.lean &&
-    LEAN_PATH="$model_dir" lean -DwarningAsError=true Protocol.lean
+    LEAN_PATH="$model_dir" lean -DwarningAsError=true -o "$model_dir/Protocol.olean" Protocol.lean &&
+    LEAN_PATH="$model_dir" lean -DwarningAsError=true V0Contracts.lean
 )
 ```
 

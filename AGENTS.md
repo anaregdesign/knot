@@ -2,9 +2,9 @@
 
 ## Before implementing
 
-1. Follow the [development guide](docs/development.md). For each implementation request, update the [specification](docs/specification.md) and affected documents first. The formalization policy covers technical specifications, behavior, constraints, and guarantees in all repository documentation, including the design, glossary, and operations documents.
-2. Formalize the target requirements in [`formal/`](formal/) and update the corresponding Lean definitions, assumptions, theorems, and proofs. The [Lean verification](docs/design.md#safety-argument-and-checked-model) must pass before implementation; [CI](.github/workflows/lean.yml) runs the same check on pushes and pull requests. If the documents and model disagree or the relevant proof is unresolved, do not implement.
-3. Record design assumptions, trade-offs, what is proved, and what remains unverified. The gate applies to future implementation; it does not certify existing documentation or Go code. Keep formal proofs separate from implementation tests and empirical measurements.
+1. Follow the [development guide](docs/development.md#per-slice-implementation-gate). Before **each implementation slice**, update the [specification](docs/specification.md) and every affected document with the decisions, boundaries, errors, assumptions, and construction from the selected dependencies' public contracts.
+2. Formalize that construction in [`formal/`](formal/) and update the corresponding Lean definitions, assumptions, theorems, and proofs. Derive the premises of any reused theorem for this slice. Run the [pinned Lean check](docs/design.md#safety-argument-and-checked-model) with warnings as errors and verify that [CI](.github/workflows/lean.yml) checks the new proofs.
+3. Record what is proved, under which assumptions, and what remains unverified. Commit the specifications and verified proofs before implementing the slice. If the proof fails, the documents disagree, or a decision changes, return to the gate. Neither a prior green model nor a proof under external assumptions certifies Go, TLS, storage, or performance.
 
 ## Repository conventions
 

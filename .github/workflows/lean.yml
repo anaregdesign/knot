@@ -24,4 +24,5 @@ jobs:
       - name: Verify the Lean models
         run: |
           lean -DwarningAsError=true -o "$RUNNER_TEMP/QuorumRegister.olean" QuorumRegister.lean
-          LEAN_PATH="$RUNNER_TEMP" lean -DwarningAsError=true Protocol.lean
+          LEAN_PATH="$RUNNER_TEMP" lean -DwarningAsError=true -o "$RUNNER_TEMP/Protocol.olean" Protocol.lean
+          LEAN_PATH="$RUNNER_TEMP" lean -DwarningAsError=true V0Contracts.lean

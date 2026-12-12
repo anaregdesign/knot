@@ -9,7 +9,7 @@ The [glossary](glossary.md) governs vocabulary in the API, code, and documentati
 - A Keyspace is a logical namespace selected by a caller-provided string. The identity of a key is the pair `(Keyspace, key)`. Identical key bytes in different Keyspaces refer to independent records, so multiple applications can share a cluster. Knot does not inherit Hitch's numeric Keyspace IDs or assume its authorization rules.
 - Logical keys and values are opaque bytes (`[]byte` in Go, `bytes` in Protobuf). Knot does not interpret their contents or implement application business logic.
 - A read returns the current value or confirmed absence. A Put replaces the value; a Delete makes the key absent. An empty value is not a deletion. A Delete takes its place in the key's order even if the key was already absent. These are behavioral terms, not final RPC names.
-- Admission has finite limits: encoded storage records (including keys, tags, deletion markers, and writer reservations) and transmitted RPC messages must fit their respective limits. If the next order tag cannot be represented, reject the mutation without wrapping, resetting, or reusing a tag. Exact limits and wire representations are not specified here.
+- The v0 contract accepts nonempty UTF-8 Keyspaces of up to 255 bytes, opaque keys of up to 64 KiB, and values of up to 1 MiB. Empty keys and empty values are allowed. Complete RPC messages are bounded at 2 MiB, not just their payloads. If the next order tag cannot be represented, reject the mutation without wrapping, resetting, or reusing a tag.
 
 ## Consistency and failure
 
@@ -33,6 +33,8 @@ Implement Knot in Go with the standard library and Tarp, ConnectRPC, Protocol Bu
 
 The external API uses ConnectRPC over mTLS. As in [Hitch's transport and identity design](https://github.com/anaregdesign/hitch/blob/main/docs/specification.md#transport-and-identity), distribute a common cluster CA trust bundle, but provision each node instance with its own certificate and private key. Never share node private keys. The Go SDK accepts one or more endpoints. In Kubernetes, typically configure a single Service DNS name and leave replica discovery to Kubernetes. If each node terminates mTLS, include that Service DNS name in each node's certificate DNS SAN. A shared DNS SAN is not a substitute for individual node identity.
 
+The public `StoreService` has `Read`, `Put`, and `Delete`. A read returns either a present value (including empty bytes) or explicit absence. Invalid or unset keys or states are not silently treated as absence. A mutation error carries an explicit rejection only if the Store knows no mutation apply was dispatched; after dispatch, an uncertified outcome is unknown. Missing or untrustworthy evidence of rejection is not a known rejection. The internal `PeerService` has `Query`, `Apply`, and `Repair`. It carries full tagged values or tombstones, a 16-byte operation token, and member IDs; method and request/response binding distinguish the phases. A durable receipt reports the recipient's installed tag, at least the proposed tag. Peer IDs use the fixed range `0..N-1`, with `1 <= N <= 31`. See [the v0 contract](v0.md#rpc-contract) for the wire and error boundaries.
+
 Receive all external Store settings through environment variables. Following [Flashlight's configuration schema](https://github.com/anaregdesign/flashlight/blob/main/server/internal/config/schema.go), keep each variable's name, type, requiredness, and default (or absence of one) together in one Go configuration source file. Do not copy Flashlight's variable names or defaults.
 
 ## Observability and benchmarks
@@ -50,7 +52,7 @@ Expose Prometheus metrics that distinguish replica wait, Tarp processing time, L
 | `formal/` | Lean model and pinned toolchain |
 | `benchmarks/` | Reproducible benchmarks |
 
-Settle the specification and validate the model first. Before implementing the SDK or Store in Go, define the RPC interfaces, request and response messages, and contract-level domain model in `pb/*.proto`. These definitions are the source of truth for the interface and model; this specification and the Lean model supply the behavioral and consistency requirements. Follow the [official Buf CLI guide](https://buf.build/docs/cli/) for Protobuf development in `pb/`: use `buf format`, `buf lint`, and `buf build` to format, lint, and build schemas, and `buf generate` to generate Go and ConnectRPC code. Use the same definitions in the SDK, Store, and contract tests. Change the `.proto` files first when changing the contract; never edit generated code by hand.
+Apply the [per-slice implementation gate](development.md#per-slice-implementation-gate) before any product code, including the first `.proto` definitions. Define the RPC interfaces and contract-level domain model under `pb/` before writing their Go consumers. These definitions are the source of truth for the interface and model; this specification and the Lean model supply the behavioral and consistency requirements. Follow the [official Buf CLI guide](https://buf.build/docs/cli/): use `buf format`, `buf lint`, and `buf build` to format, lint, and build schemas, and `buf generate` to generate Go and ConnectRPC code. Use the same definitions in the SDK, Store, and contract tests. Change the `.proto` files first when changing the contract; never edit generated code by hand.
 
 Version-control the Buf configuration, pin the Buf CLI and generation plugin versions, and commit `buf.lock` when Buf manages external schema dependencies. The development workflow does not require the Buf Schema Registry.
 
@@ -62,4 +64,4 @@ Use English for repository documentation, issues, pull requests, and commit mess
 
 ## Open contracts
 
-The exact RPC and error shapes, Keyspace validation and authorization, key and value limits, environment variable names and defaults, SDK endpoint selection and failover, and cluster provisioning and recovery procedures remain open. The design establishes a fixed-membership baseline; replica counts, moving membership, and production failure handling need further specification and validation. Go module boundaries, Git tag naming, whether packages and the image share a version, and the image registry remain open.
+Authorization, environment variable names and defaults, SDK endpoint selection and failover, cluster provisioning and recovery, and the module release and image registry arrangements remain open. Dynamic membership and recovery under a lost replica identity are outside the fixed-membership v0 baseline.

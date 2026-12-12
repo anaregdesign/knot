@@ -2,9 +2,12 @@
 
 The formalization policy covers technical specifications, behavior, constraints, and guarantees in all repository documentation, including the specification, design documents, glossary, and operations documentation.
 
-1. **Record each decision.** For every implementation request, update the [specification](specification.md) and affected documents first. Keep them current as new decisions are made. Record design assumptions, trade-offs, and what remains undecided.
-2. **Formalize and verify before implementing.** Model the affected requirements in [`formal/`](../formal/) and update the corresponding definitions, assumptions, theorems, and proofs. Run the [pinned Lean verification](design.md#safety-argument-and-checked-model). GitHub Actions runs the same check on pushes and pull requests. Do not start implementation if the documents and model disagree or the relevant proof is unresolved. Record what is proved, under which assumptions, and what remains unverified.
-3. **Align the contract and implementation.** After the documents and verified model agree, change `pb/*.proto` first if the contract changed, then regenerate Go and ConnectRPC code with Buf instead of editing it by hand. Bring the Go implementation and contract tests into line with the resulting contract.
+## Per-slice implementation gate
+
+1. **Document each slice.** Update the [specification](specification.md) and every affected document before implementation. Record behavior, boundaries, errors, assumptions, trade-offs, and how the selected public dependency contracts construct the behavior.
+2. **Construct and verify the model.** Update the relevant definitions, assumptions, and proofs in [`formal/`](../formal/). If reusing a theorem, show how the slice's construction supplies its premises; do not assume the desired conclusion. Run the [pinned Lean verification](design.md#safety-argument-and-checked-model) with warnings as errors and confirm the new proof is covered by green Lean CI.
+3. **Commit the gate before code.** Record the theorem names, verification result, and unverified boundaries, and commit the documentation and proofs before touching the slice's product code. If verification fails, documents or models conflict, or a decision changes, revise and re-verify before proceeding. Passing only the old model is not sufficient.
+4. **Implement against the verified contract.** Change `.proto` definitions under `pb/` before changing their Go consumers. Regenerate Go/ConnectRPC code with Buf instead of editing it, then validate the implementation and contract tests.
 
 This gate applies to future implementation; it does not mean that existing documentation is already proved. The design documents state the current model's limits. Test the Go implementation and measure its behavior separately: a Lean proof does not verify the implementation or establish empirical results.
 
