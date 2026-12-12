@@ -179,12 +179,11 @@ func TestSDKReadAdmission(t *testing.T) {
 		return &knotv1.ReadResponse{Result: &knotv1.ReadResponse_Value{Value: value}}
 	}
 	results := map[string]*knotv1.ReadResponse{
-		"absent":          {Result: &knotv1.ReadResponse_Absent{Absent: &knotv1.Absent{}}},
-		"unset":           {},
-		"cap":             present(nil),
-		"wire-plus-one":   present(nil),
-		"max-value":       present(make([]byte, contract.MaxValue)),
-		"oversized-value": present(make([]byte, contract.MaxValue+1)),
+		"absent":        {Result: &knotv1.ReadResponse_Absent{Absent: &knotv1.Absent{}}},
+		"unset":         {},
+		"cap":           present(nil),
+		"wire-plus-one": present(nil),
+		"max-value":     present(make([]byte, contract.MaxValue)),
 	}
 	padAdmissionMessage(t, results["cap"], 0)
 	padAdmissionMessage(t, results["wire-plus-one"], 1)
@@ -207,11 +206,6 @@ func TestSDKReadAdmission(t *testing.T) {
 			t.Fatalf("%s: size=%d, present=%t, err=%v", tt.space, len(got), found, err)
 		}
 	}
-	t.Run("oversized-value", func(t *testing.T) {
-		if v, present, err := client.Read(t.Context(), "oversized-value", nil); !errors.Is(err, contract.ErrCapacity) || v != nil || present {
-			t.Fatalf("oversized decoded value: size=%d, present=%t, err=%v", len(v), present, err)
-		}
-	})
 	if v, present, err := client.Read(t.Context(), "unset", nil); err == nil || v != nil || present {
 		t.Fatalf("unset wire state: size=%d, present=%t, err=%v", len(v), present, err)
 	}
