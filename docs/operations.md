@@ -49,11 +49,13 @@ Leave explicit checkpoints off unless there is measured spare I/O and CPU capaci
 
 ## Verify and publish a release
 
-Run preflight from a clean checkout of the intended revision. The Go packages can be smoke-tested from a local module archive with `bash scripts/smoke-packages.sh`, without a real tag. To build and boot the native image locally:
+Run preflight from a clean checkout of the intended revision. `scripts/gen-proto.sh` checks and regenerates the schemas with pinned Buf; regenerated bindings must match the checkout. `bash scripts/smoke-packages.sh` archives each module from `HEAD`, then builds the generated packages, SDK, and Store command in independent consumers with `GOWORK=off`. Its temporary local proxy tests packaging without creating a tag or replacing any sibling dependency. To build and boot the native image locally:
 
 ```sh
 docker build -f store/Dockerfile -t knot-store:smoke .
 KNOT_TEST_IMAGE=knot-store:smoke go test ./store -run '^TestReleaseImage$' -count=1
 ```
 
-A maintainer releases from a verified revision by pushing a new canonical `v0.MINOR.PATCH` tag to `anaregdesign/knot`. Once present, consumers can use `go get github.com/anaregdesign/knot/sdk@v0.MINOR.PATCH`; generated types are under `github.com/anaregdesign/knot/pb/knot/v1` in the same module. The tag workflow waits for its checks and pushes only the matching versioned Store image, not `latest`. Check both platform manifests and the source revision label. Confirm GHCR visibility and repository access for the package (new packages are private by default) before directing users to it. Do not move a published Git tag to fix a release; publish a new version.
+From verified revisions, use `pb/v0.MINOR.PATCH`, `sdk/v0.MINOR.PATCH`, and `store/v0.MINOR.PATCH` for the three Go modules. Verify dependency versions are already reachable before tagging a dependent module; use each module's own version, not an implied common version. Once tagged, consumers can use `go get github.com/anaregdesign/knot/sdk@v0.MINOR.PATCH` or `go install github.com/anaregdesign/knot/store/cmd/knot-store@v0.MINOR.PATCH` with the intended SDK or Store version. Generated contracts remain under `github.com/anaregdesign/knot/pb/knot/v1`. During bootstrap, keep the exact source commits of pinned pseudo-versions reachable. Use `GOWORK=off GOPROXY=direct go list -m -json <module>@<version>` to check a remote pin independently of the local proxy.
+
+Only a new canonical root `v0.MINOR.PATCH` tag can publish the Store image. Its workflow waits for verification and pushes only the matching versioned image, not `latest`. Check both platform manifests and the source revision label. Confirm GHCR visibility and repository access before directing users to the image. Do not move a published Git tag to fix a release; publish a new version.

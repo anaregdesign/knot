@@ -7,11 +7,11 @@ Handwritten schemas live under `pb/proto/knot/`. The [Buf v2 workspace](https://
 | Public StoreService | [store.proto](proto/knot/v1/store.proto) | `knot/v1/store.proto` | `pb/knot/v1`, `pb/knot/v1/knotv1connect` |
 | Internal PeerService | [peer.proto](proto/knot/peer/v1/peer.proto) | `knot/peer/v1/peer.proto` | `pb/knot/peer/v1`, `pb/knot/peer/v1/peerv1connect` |
 
-Both plugins use source-relative output. In the [Buf generation template](https://buf.build/docs/configuration/v2/buf-gen-yaml/), the output directory `.` is `pb/` when invoked from that workspace. The layout follows [Hitch's source/output separation](https://github.com/anaregdesign/hitch/blob/7bf21ec2bd6e39341b066dca9692b00fac76a6cf/pb/README.md), not its standalone Go modules or services. Knot still uses `github.com/anaregdesign/knot` and one root `v0.MINOR.PATCH` tag; there is no `pb/go.mod` or separate `pb/` tag. See the [v0 RPC and release contracts](../docs/v0.md) for behavior and versioning.
+Both plugins use source-relative output. In the [Buf generation template](https://buf.build/docs/configuration/v2/buf-gen-yaml/), the output directory `.` is `pb/` when invoked from that workspace. The layout follows [Hitch's source/output separation](https://github.com/anaregdesign/hitch/blob/7bf21ec2bd6e39341b066dca9692b00fac76a6cf/pb/README.md) without adopting Hitch's services. The standalone Go module is `github.com/anaregdesign/knot/pb`, tagged `pb/v0.MINOR.PATCH`. Package import paths are unchanged. Its `contract` and `transport` packages share wire limits and TLS/endpoint primitives with the SDK and Store without importing either module. See the [v0 RPC and release contracts](../docs/v0.md) for behavior and versioning.
 
 ## Verify and regenerate
 
-From the repository root, with Buf `1.72.0` and the root Go toolchain available:
+From the repository root, with Buf `1.72.0` and the Go workspace toolchain available:
 
 ```sh
 scripts/gen-proto.sh

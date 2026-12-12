@@ -11,6 +11,10 @@ The formalization policy covers technical specifications, behavior, constraints,
 
 This gate applies to future implementation; it does not mean that existing documentation is already proved. The design documents state the current model's limits. Test the Go implementation and measure its behavior separately: a Lean proof does not verify the implementation or establish empirical results.
 
+## Go workspace
+
+The root `go.work` selects the `pb`, `sdk`, and `store` checkouts for local builds. From the root, use `go test -race ./pb/... ./sdk/... ./store/...` and `go vet ./pb/... ./sdk/... ./store/...`; `./...` does not select all modules from a workspace root. The workspace must not replace released module requirements. Verify independent resolution without the workspace using the [release preflight](operations.md#verify-and-publish-a-release).
+
 ## Go code organization
 
 Use Clean Architecture to keep Go code maintainable. Dependencies point inward: Knot's core data types, ordering rules, and replication policy do not depend on concrete ConnectRPC, Tarp, or Prometheus adapters. Split code into cohesive subpackages where responsibilities and dependency boundaries are clear. Follow Go conventions, using `internal/` where appropriate, without prescribing a layer count, package names, or interfaces.

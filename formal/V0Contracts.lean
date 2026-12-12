@@ -525,6 +525,81 @@ end Qualification
 
 section Release
 
+inductive GoModule where
+  | pb | sdk | store
+  deriving DecidableEq
+
+def moduleDir : GoModule → String
+  | .pb => "pb"
+  | .sdk => "sdk"
+  | .store => "store"
+
+def modulePath (m : GoModule) : String := "github.com/anaregdesign/knot/" ++ moduleDir m
+
+def moduleTag (m : GoModule) (version : String) : String := moduleDir m ++ "/" ++ version
+
+def moduleRank : GoModule → Nat
+  | .pb => 0
+  | .sdk => 1
+  | .store => 2
+
+structure ModuleCommit where
+  utc : String
+  revisionPrefix : String
+
+def pseudoVersion (commit : ModuleCommit) : String :=
+  "v0.0.0-" ++ commit.utc ++ "-" ++ commit.revisionPrefix
+
+structure ModuleRef where
+  part : GoModule
+  version : String
+  deriving DecidableEq
+
+def anchorRef (part : GoModule) (commit : ModuleCommit) : ModuleRef :=
+  ⟨part, pseudoVersion commit⟩
+
+def moduleRequirements (pb sdk : ModuleCommit) : GoModule → List ModuleRef
+  | .pb => []
+  | .sdk => [anchorRef .pb pb]
+  | .store => [anchorRef .pb pb, anchorRef .sdk sdk]
+
+theorem module_dependencies_descend (pb sdk : ModuleCommit) (part : GoModule) (dep : ModuleRef)
+    (needed : dep ∈ moduleRequirements pb sdk part) : moduleRank dep.part < moduleRank part := by
+  cases part
+  · simp [moduleRequirements] at needed
+  · simp only [moduleRequirements, List.mem_singleton] at needed
+    subst dep
+    simp [moduleRank, anchorRef]
+  · simp only [moduleRequirements, List.mem_cons, List.not_mem_nil, or_false] at needed
+    rcases needed with rfl | rfl <;> simp [moduleRank, anchorRef]
+
+def remoteAnchors (pb sdk : ModuleCommit) : List ModuleRef :=
+  [anchorRef .pb pb, anchorRef .sdk sdk]
+
+def resolveStandalone (remote : List ModuleRef) (requested : ModuleRef) : Option ModuleRef :=
+  if requested ∈ remote then some requested else none
+
+theorem bootstrap_requirements_are_present (pb sdk : ModuleCommit) (part : GoModule)
+    (dep : ModuleRef) (needed : dep ∈ moduleRequirements pb sdk part) :
+    resolveStandalone (remoteAnchors pb sdk) dep = some dep := by
+  have present : dep ∈ remoteAnchors pb sdk := by
+    cases part
+    · simp [moduleRequirements] at needed
+    · simp only [moduleRequirements, List.mem_singleton] at needed
+      simp [remoteAnchors, needed]
+    · exact needed
+  simp [resolveStandalone, present]
+
+def resolvePreview (candidate : ModuleRef) (remote : List ModuleRef) (asked : ModuleRef) :
+    Option ModuleRef :=
+  if asked = candidate then some candidate else resolveStandalone remote asked
+
+theorem local_preview_is_not_a_remote_module (candidate : ModuleRef) (remote : List ModuleRef)
+    (unpublished : candidate ∉ remote) :
+    resolvePreview candidate remote candidate = some candidate ∧
+      resolveStandalone remote candidate = none := by
+  simp [resolvePreview, resolveStandalone, unpublished]
+
 def canonicalDecimal : List Char → Bool
   | [] => false
   | '0' :: rest => rest.isEmpty
@@ -561,12 +636,11 @@ inductive ReleaseEvent where
   | other
 
 structure ReleaseTargets where
-  modulePath : String
   version : String
   image : String
 
 def releaseTargets (tag : String) : ReleaseTargets :=
-  ⟨"github.com/anaregdesign/knot", tag, "ghcr.io/anaregdesign/knot-store:" ++ tag⟩
+  ⟨tag, "ghcr.io/anaregdesign/knot-store:" ++ tag⟩
 
 def publicationPlan (upstream leanPassed preflightPassed : Bool) :
     ReleaseEvent → Option ReleaseTargets
@@ -590,18 +664,43 @@ theorem publication_requires_verified_new_tag (upstream leanPassed preflightPass
     · contradiction
   all_goals contradiction
 
-theorem release_coordinates_agree (upstream leanPassed preflightPassed : Bool)
+theorem image_coordinate_agrees (upstream leanPassed preflightPassed : Bool)
     (event : ReleaseEvent) (target : ReleaseTargets)
     (plan : publicationPlan upstream leanPassed preflightPassed event = some target) :
-    event = .createdTag target.version ∧
-      target.modulePath = "github.com/anaregdesign/knot" ∧
-      target.image = "ghcr.io/anaregdesign/knot-store:" ++ target.version := by
+    event = .createdTag target.version ∧ target.image = "ghcr.io/anaregdesign/knot-store:" ++ target.version := by
   obtain ⟨official, lean, preflight, tag, rfl, valid⟩ :=
     publication_requires_verified_new_tag upstream leanPassed preflightPassed event target plan
   have same : releaseTargets tag = target := by
     simpa [publicationPlan, official, lean, preflight, valid] using plan
   subst target
-  exact ⟨rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl⟩
+
+theorem release_tag_parts_prefix (ch : Char) (rest : List Char) (notDot : ch ≠ '.') :
+    ∃ first parts, releaseTagParts (ch :: rest) = (ch :: first) :: parts := by
+  rw [releaseTagParts.eq_3 ch rest notDot]
+  cases releaseTagParts rest <;> simp
+
+theorem module_tag_never_publishes_image (upstream leanPassed preflightPassed : Bool)
+    (part : GoModule) (version : String) :
+    publicationPlan upstream leanPassed preflightPassed (.createdTag (moduleTag part version)) = none := by
+  have first (ch : Char) (rest : List Char) (notDot : ch ≠ '.') (notV : ch ≠ 'v')
+      (tag : String) (parts : tag.toList = ch :: rest) : releaseTagAllowed tag = false := by
+    cases accepted : releaseTagAllowed tag with
+    | false => rfl
+    | true =>
+      obtain ⟨minor, patch, canonical, _⟩ := checked_release_tag tag accepted
+      obtain ⟨tail, more, shape⟩ := release_tag_parts_prefix ch rest notDot
+      rw [parts, shape] at canonical
+      exact (notV (List.cons.inj (List.cons.inj canonical).1).1).elim
+  have rejected : releaseTagAllowed (moduleTag part version) = false := by
+    cases part
+    · refine first 'p' ('b' :: '/' :: version.toList) (by decide) (by decide) _ ?_
+      simp [moduleTag, moduleDir, String.data_append]
+    · refine first 's' ('d' :: 'k' :: '/' :: version.toList) (by decide) (by decide) _ ?_
+      simp [moduleTag, moduleDir, String.data_append]
+    · refine first 's' ('t' :: 'o' :: 'r' :: 'e' :: '/' :: version.toList) (by decide) (by decide) _ ?_
+      simp [moduleTag, moduleDir, String.data_append]
+  simp [publicationPlan, rejected]
 
 theorem nonrelease_events_never_publish (upstream leanPassed preflightPassed : Bool) :
     publicationPlan upstream leanPassed preflightPassed .branch = none ∧
