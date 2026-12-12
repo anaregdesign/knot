@@ -26,3 +26,47 @@ func TestReadRejectsOversizedDecodedValue(t *testing.T) {
 		t.Fatalf("oversized decoded value: size=%d, present=%t, err=%v", len(value), present, err)
 	}
 }
+
+func TestMutationFailureRequiresUnambiguousWireRejection(t *testing.T) {
+	rejected, err := connect.NewErrorDetail(&knotv1.MutationFailure{
+		Outcome: knotv1.MutationOutcome_MUTATION_OUTCOME_REJECTED,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unset, err := connect.NewErrorDetail(&knotv1.MutationFailure{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelated, err := connect.NewErrorDetail(&knotv1.Absent{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.New("fixture")
+	for _, tt := range []struct {
+		name    string
+		wire    bool
+		details []*connect.ErrorDetail
+		unknown bool
+	}{
+		{"one-rejection", true, []*connect.ErrorDetail{unrelated, rejected}, false},
+		{"no-outcome", true, []*connect.ErrorDetail{unrelated}, true},
+		{"ambiguous-rejection", true, []*connect.ErrorDetail{rejected, rejected}, true},
+		{"invalid-second-outcome", true, []*connect.ErrorDetail{rejected, unset}, true},
+		{"not-a-wire-error", false, []*connect.ErrorDetail{rejected}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rpcErr := connect.NewError(connect.CodeUnavailable, cause)
+			if tt.wire {
+				rpcErr = connect.NewWireError(connect.CodeUnavailable, cause)
+			}
+			for _, detail := range tt.details {
+				rpcErr.AddDetail(detail)
+			}
+			var failure *MutationError
+			if got := mutationFailure(rpcErr); !errors.As(got, &failure) || failure.Unknown != tt.unknown || !errors.Is(got, cause) {
+				t.Fatalf("unexpected outcome: %v", got)
+			}
+		})
+	}
+}

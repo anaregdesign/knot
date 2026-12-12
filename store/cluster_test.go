@@ -76,11 +76,16 @@ func writePEM(t testing.TB, name, kind string, data []byte) {
 
 func (p *testPKI) issue(t testing.TB, role string) certificateFiles {
 	t.Helper()
+	return p.issueForCluster(t, testCluster, role)
+}
+
+func (p *testPKI) issueForCluster(t testing.TB, cluster, role string) certificateFiles {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	uri, err := url.Parse("spiffe://knot/" + testCluster + "/" + role)
+	uri, err := url.Parse("spiffe://knot/" + cluster + "/" + role)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,13 +208,19 @@ type testStores struct {
 	clients   [3]*sdk.Client
 	identity  certificateFiles
 	replicas  [3]certificateFiles
+	pki       *testPKI
 	faults    testFaults
 }
 
 func startTestStores(t testing.TB) *testStores {
 	t.Helper()
+	return startTestStoresWith(t, nil)
+}
+
+func startTestStoresWith(t testing.TB, wrap func(int, http.Handler) http.Handler) *testStores {
+	t.Helper()
 	pki := newTestPKI(t)
-	s := &testStores{identity: pki.issue(t, "client/test")}
+	s := &testStores{identity: pki.issue(t, "client/test"), pki: pki}
 	var sockets [3]net.Listener
 	for i := range sockets {
 		sockets[i] = listenLocal(t)
@@ -224,6 +235,9 @@ func startTestStores(t testing.TB) *testStores {
 			t.Fatal(err)
 		}
 		n.server.Handler = s.faults.wrap(n.server.Handler, i)
+		if wrap != nil {
+			n.server.Handler = wrap(i, n.server.Handler)
+		}
 		s.nodes[i] = n
 		done := make(chan error, 1)
 		go func() { done <- n.serve(ctx, l) }()
@@ -298,6 +312,12 @@ func TestThreeStorePartitionAndRepair(t *testing.T) {
 		gone, e2 := s.nodes[2].db.Sample(ctx, core.Key{Space: "tests", Bytes: []byte("gone")})
 		return e1 == nil && e2 == nil && present.Tag > 0 && present.Present && gone.Tag > 0 && !gone.Present
 	})
+	for _, n := range s.nodes {
+		e, err := n.db.Sample(ctx, core.Key{Space: "tests", Bytes: []byte("rejected")})
+		if err != nil || e.Tag != 0 {
+			t.Fatalf("known rejection left a tag on replica %d: %+v, %v", n.config.Member, e, err)
+		}
+	}
 	read(2, "empty", true)
 	read(2, "gone", false)
 }
