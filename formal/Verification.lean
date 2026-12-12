@@ -1,5 +1,10 @@
 import StoreExamples
 
+#print axioms Knot.V0.read_admission_roundtrip
+#print axioms Knot.V0.padded_message_boundary
+#print axioms Knot.V0.distinct_keyspaces_do_not_alias
+#print axioms Knot.V0.record_budget_boundary
+
 #check Knot.Store.projection_accepted
 #check Knot.Store.observed_success_iff_response
 #check Knot.Store.multiplexed_linearizes

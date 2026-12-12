@@ -40,6 +40,51 @@ theorem read_state_roundtrip (bytes : Option Bytes) :
 
 theorem unset_is_not_absent : decodeState none ≠ decodeState (some .absent) := by decide
 
+def admitRead (messageBytes : Nat) (state : Option WireState) : Option (Option Bytes) :=
+  if messageBytes ≤ messageLimit then
+    match state with
+    | some (.value bytes) => if bytes.length ≤ valueLimit then some (some bytes) else none
+    | _ => decodeState state
+  else none
+
+theorem read_admission_roundtrip (messageBytes : Nat) (payload : Option Bytes) :
+    admitRead messageBytes (some (encodeState payload)) = some payload ↔
+      messageBytes ≤ messageLimit ∧ ∀ bytes, payload = some bytes → bytes.length ≤ valueLimit := by
+  cases payload with
+  | none =>
+    by_cases fits : messageBytes ≤ messageLimit <;>
+      simp [admitRead, encodeState, decodeState, fits]
+  | some bytes =>
+    by_cases fits : messageBytes ≤ messageLimit <;>
+      by_cases value : bytes.length ≤ valueLimit <;>
+      simp [admitRead, encodeState, fits, value]
+
+theorem read_admission_rejects_unset (messageBytes : Nat) : admitRead messageBytes none = none := by
+  simp [admitRead, decodeState]
+
+/-- Binary field 100 has a two-byte tag. Each of the two constructed payload
+    lengths takes three varint bytes, so their complete sizes differ by one. -/
+theorem padded_message_boundary (known : Nat) (minKnown : 2 ≤ known)
+    (room : known + 5 + 2 ^ 14 ≤ messageLimit) :
+    let padding := messageLimit - known - 5
+    2 ^ 14 ≤ padding ∧ padding + 1 < 2 ^ 21 ∧
+      known + 2 + 3 + padding = messageLimit ∧
+      known + 2 + 3 + (padding + 1) = messageLimit + 1 := by
+  have fits := Nat.le_trans (Nat.le_add_right (known + 5) (2 ^ 14)) room
+  have total : messageLimit - known - 5 + (known + 5) = messageLimit := by
+    rw [Nat.sub_sub, Nat.sub_add_cancel fits]
+  have threeBytes : 2 ^ 14 ≤ messageLimit - known - 5 := by
+    rw [Nat.sub_sub]
+    exact Nat.le_sub_of_add_le (by simpa [Nat.add_comm] using room)
+  let padding := messageLimit - known - 5
+  have forward : known + 5 + padding = messageLimit := (Nat.add_comm ..).trans total
+  have header : 1 < known + 5 :=
+    Nat.lt_of_lt_of_le (by decide : 1 < 2) (Nat.le_trans minKnown (Nat.le_add_right ..))
+  have under : padding + 1 < messageLimit := total ▸ Nat.add_lt_add_left header padding
+  change _ ∧ _ ∧ known + 5 + padding = _ ∧ known + 5 + (padding + 1) = _
+  exact ⟨threeBytes, Nat.lt_of_lt_of_le under (by decide), forward,
+    (Nat.add_assoc ..).symm.trans (congrArg (· + 1) forward)⟩
+
 def tagLimit : Nat := 2 ^ 64 - 1
 
 def wireEntryAllowed (e : Entry) : Prop :=
@@ -144,6 +189,14 @@ theorem storage_key_roundtrip (cls : UInt8) (k : Key) (bounds : k.withinBounds) 
   cases k
   simp [encodeRecordKey, decodeRecordKey, Nat.mod_eq_of_lt len]
 
+theorem distinct_keyspaces_do_not_alias (cls : UInt8) (k other : Key)
+    (bounds : k.withinBounds) (otherBounds : other.withinBounds) (distinct : k.space ≠ other.space) :
+    encodeRecordKey cls k ≠ encodeRecordKey cls other := by
+  intro same
+  have decoded := congrArg decodeRecordKey same
+  rw [storage_key_roundtrip cls k bounds, storage_key_roundtrip cls other otherBounds] at decoded
+  exact distinct (congrArg Key.space (congrArg Prod.snd (Option.some.inj decoded)))
+
 theorem admitted_record_fits (k : Key) (v : Bytes) (bounds : k.withinBounds)
     (value : v.length ≤ valueLimit) :
     64 + 2 + k.space.length + k.key.length + 9 + v.length ≤ messageLimit := by
@@ -154,6 +207,24 @@ theorem admitted_record_fits (k : Key) (v : Bytes) (bounds : k.withinBounds)
   simp only [valueLimit] at value
   simp only [messageLimit]
   omega
+
+/-- The one-over fixture still fits the engine's 48-byte header. Rejection
+    therefore exercises Knot's complete-record guard rather than Tarp's cap. -/
+theorem record_budget_boundary (keySize : Nat) (fits : 64 + keySize ≤ messageLimit) :
+    let payload := messageLimit - (64 + keySize)
+    64 + keySize + payload = messageLimit ∧ 64 + keySize + (payload + 1) > messageLimit ∧
+      48 + keySize + (payload + 1) ≤ messageLimit := by
+  let payload := messageLimit - (64 + keySize)
+  have full : 64 + keySize + payload = messageLimit :=
+    (Nat.add_comm ..).trans (Nat.sub_add_cancel fits)
+  refine ⟨full, ?_, ?_⟩
+  · change messageLimit < 64 + keySize + (payload + 1)
+    rw [← Nat.add_assoc, full]
+    exact Nat.lt_succ_self _
+  · calc
+      48 + keySize + (payload + 1) = (48 + 1) + keySize + payload := by ac_rfl
+      _ ≤ 64 + keySize + payload := Nat.add_le_add_right (Nat.add_le_add_right (by decide) _) _
+      _ = messageLimit := full
 
 def boundedTag (writer : Fin n) (observed reserved : Nat) : Option Nat :=
   let r := max (observed / n) reserved

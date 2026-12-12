@@ -11,6 +11,8 @@ The [glossary](glossary.md) governs vocabulary in the API, code, and documentati
 - A read returns the current value or confirmed absence. A Put replaces the value; a Delete makes the key absent. An empty value is not a deletion. A Delete takes its place in the key's order even if the key was already absent. These are behavioral terms, not final RPC names.
 - The v0 contract accepts nonempty UTF-8 Keyspaces of up to 255 bytes, opaque keys of up to 64 KiB, and values of up to 1 MiB. Empty keys and empty values are allowed. Complete RPC messages are bounded at 2 MiB, not just their payloads. If the next order tag cannot be represented, reject the mutation without wrapping, resetting, or reusing a tag.
 
+The SDK enforces the value limit on a decoded Read response as well as on a Put request. A present arm that exceeds the value limit is an error, even if the complete message fits; it is not absence or a reason to fail over the read.
+
 ## Consistency and failure
 
 Reads, writes, and deletes on the same `(Keyspace, key)` are **linearizable**, regardless of the replica the client contacts. When a client observes success before the next operation begins, their order must reflect that real-time order. Concurrent operations must admit one legal order: a read returns the state after the last preceding mutation in that order. A mutation with an unknown outcome may be part of that order but has no observed success time. Knot does not guarantee atomicity or a shared order across keys.
