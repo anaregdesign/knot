@@ -3,9 +3,9 @@ package disk
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"os"
 	"path/filepath"
 	"sync"
@@ -25,12 +25,14 @@ type Options struct {
 }
 
 type DB struct {
-	raw     *tarp.DB
-	member  uint32
-	members int
-	mu      sync.Mutex
-	broken  error
-	observe func(string, time.Duration)
+	raw             *tarp.DB
+	member          uint32
+	members         int
+	mu              sync.Mutex
+	broken          error
+	observe         func(string, time.Duration)
+	reservationSeed maphash.Seed
+	reservations    [reservationSlots]reservationWindow
 }
 
 func Open(ctx context.Context, o Options) (*DB, error) {
@@ -69,7 +71,8 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("verify durable startup marker: %w", err), raw.Close())
 	}
-	return &DB{raw: raw, member: o.Member, members: o.Members, observe: o.Observe}, nil
+	return &DB{raw: raw, member: o.Member, members: o.Members, observe: o.Observe,
+		reservationSeed: maphash.MakeSeed()}, nil
 }
 
 func (d *DB) Close() error { return d.raw.Close() }
@@ -161,40 +164,6 @@ func (d *DB) Sample(ctx context.Context, key core.Key) (core.Entry, error) {
 		return core.Entry{}, err
 	}
 	return d.sampleLocked(ctx, recordKey(entryClass, key))
-}
-
-func (d *DB) Reserve(ctx context.Context, key core.Key, observed uint64) (uint64, error) {
-	if err := key.Validate(); err != nil {
-		return 0, err
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if err := d.healthLocked(ctx); err != nil {
-		return 0, err
-	}
-	rawKey := recordKey(reservationClass, key)
-	raw, found, err := d.getLocked(ctx, rawKey)
-	if err != nil {
-		return 0, err
-	}
-	var reserved uint64
-	if found {
-		if len(raw) != 8 {
-			return 0, d.quarantineLocked(errors.New("malformed writer reservation"))
-		}
-		reserved = binary.BigEndian.Uint64(raw)
-	}
-	round, tag, err := core.NextTag(d.member, d.members, observed, reserved)
-	if err != nil {
-		return 0, err
-	}
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	if err := d.putLocked(rawKey, binary.BigEndian.AppendUint64(nil, round)); err != nil {
-		return 0, err
-	}
-	return tag, nil
 }
 
 func (d *DB) Apply(ctx context.Context, key core.Key, entry core.Entry) (uint64, error) {

@@ -20,6 +20,7 @@ func TestRepairPagesAndCompaction(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	wantReservation := nextAfterDurableCeiling(t, db, keys[1])
 	for _, ordered := range []bool{false, true} {
 		if ran, err := db.TryCompact(ctx, opts.Directory, ordered, 0); err != nil || !ran {
 			t.Fatalf("compact ordered=%v: ran=%v, err=%v", ordered, ran, err)
@@ -49,7 +50,7 @@ func TestRepairPagesAndCompaction(t *testing.T) {
 	if e, err := db.Sample(ctx, keys[1]); err != nil || e.Tag != 4 || e.Present {
 		t.Fatalf("compaction lost the tombstone after reopen: %+v, %v", e, err)
 	}
-	if next, err := db.Reserve(ctx, keys[1], 0); err != nil || next <= 4 {
-		t.Fatalf("compaction lost writer reservation: %d, %v", next, err)
+	if next, err := db.Reserve(ctx, keys[1], 0); err != nil || next != wantReservation {
+		t.Fatalf("compaction lost writer ceiling: %d, want %d, err %v", next, wantReservation, err)
 	}
 }
