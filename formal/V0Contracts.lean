@@ -118,6 +118,114 @@ theorem exhausted_round_rejected (writer : Fin n) (observed reserved : Nat)
     boundedTag writer observed reserved = none := by
   simp [boundedTag, Nat.not_lt_of_ge noRoom]
 
+structure ReservationWindow where
+  lastIssued : Nat
+  ceiling : Nat
+  retained : Bool
+  deriving DecidableEq
+
+def ReservationWindow.floor (w : ReservationWindow) : Nat :=
+  if w.retained then w.lastIssued else w.ceiling
+
+theorem ReservationWindow.issued_le_floor (w : ReservationWindow) (covered : w.lastIssued ≤ w.ceiling) :
+    w.lastIssued ≤ w.floor := by
+  unfold ReservationWindow.floor
+  split
+  · exact Nat.le_refl _
+  · exact covered
+
+def windowCeiling (writer : Fin n) (round : Nat) : Nat :=
+  round + min 31 ((tagLimit - orderTag writer round) / n)
+
+def claimWindow (writer : Fin n) (observed : Nat) (w : ReservationWindow) (published : Bool) :
+    Option ReservationWindow :=
+  let r := nextRound n observed w.floor
+  if orderTag writer r ≤ tagLimit then
+    if r ≤ w.ceiling then some ⟨r, w.ceiling, true⟩
+    else if published then some ⟨r, windowCeiling writer r, true⟩ else none
+  else none
+
+private theorem claim_window_cases (writer : Fin n) (observed : Nat)
+    (w next : ReservationWindow) (published : Bool)
+    (claimed : claimWindow writer observed w published = some next) :
+    next.lastIssued = nextRound n observed w.floor ∧ orderTag writer next.lastIssued ≤ tagLimit ∧
+      ((next.lastIssued ≤ w.ceiling ∧ next.ceiling = w.ceiling) ∨
+        (w.ceiling < next.lastIssued ∧ published = true ∧ next.ceiling = windowCeiling writer next.lastIssued)) := by
+  dsimp [claimWindow] at claimed
+  split at claimed
+  next fits =>
+    split at claimed
+    next covered =>
+      cases claimed
+      exact ⟨rfl, fits, Or.inl ⟨covered, rfl⟩⟩
+    next uncovered =>
+      split at claimed
+      next publishedOK =>
+        cases claimed
+        exact ⟨rfl, fits, Or.inr ⟨Nat.lt_of_not_ge uncovered, publishedOK, rfl⟩⟩
+      next => contradiction
+  next => contradiction
+
+theorem claimed_window_is_fresh (writer : Fin n) (observed : Nat) (w next : ReservationWindow)
+    (covered : w.lastIssued ≤ w.ceiling) (bounded : orderTag writer w.ceiling ≤ tagLimit)
+    (published : Bool) (claimed : claimWindow writer observed w published = some next) :
+    w.lastIssued < next.lastIssued ∧ observed < orderTag writer next.lastIssued ∧
+      next.lastIssued ≤ next.ceiling ∧ w.ceiling ≤ next.ceiling ∧ orderTag writer next.ceiling ≤ tagLimit := by
+  obtain ⟨round, fits, reused | refilled⟩ := claim_window_cases writer observed w next published claimed
+  all_goals
+    have advance := nextRound_larger writer observed w.floor
+    rw [← round] at advance
+    refine ⟨Nat.lt_of_le_of_lt (w.issued_le_floor covered) advance.1, advance.2, ?_⟩
+  · rw [reused.2]
+    exact ⟨reused.1, Nat.le_refl _, bounded⟩
+  · have within : next.lastIssued ≤ windowCeiling writer next.lastIssued := Nat.le_add_right _ _
+    rw [refilled.2.2]
+    refine ⟨within, Nat.le_trans (Nat.le_of_lt refilled.1) within, ?_⟩
+    let remaining := tagLimit - orderTag writer next.lastIssued
+    have added : min 31 (remaining / n) * n ≤ remaining :=
+      Nat.le_trans (Nat.mul_le_mul_right n (Nat.min_le_right 31 (remaining / n))) (Nat.div_mul_le_self ..)
+    unfold windowCeiling
+    unfold remaining at added
+    unfold orderTag at added fits ⊢
+    rw [Nat.add_mul]
+    omega
+
+theorem refill_requires_durable_publication (writer : Fin n) (observed : Nat) (w next : ReservationWindow)
+    (published : Bool) (claimed : claimWindow writer observed w published = some next)
+    (refill : w.ceiling < next.lastIssued) : published = true := by
+  rcases (claim_window_cases writer observed w next published claimed).2.2 with reused | refilled
+  · exact False.elim (Nat.not_le_of_gt refill reused.1)
+  · exact refilled.2.1
+
+theorem discarded_window_skips_ceiling (writer : Fin n) (observed : Nat) (w next : ReservationWindow)
+    (published : Bool) (claimed : claimWindow writer observed {w with retained := false} published = some next) :
+    w.ceiling < next.lastIssued := by
+  rw [(claim_window_cases writer observed {w with retained := false} next published claimed).1]
+  simpa [ReservationWindow.floor] using (nextRound_larger writer observed w.ceiling).1
+
+theorem reservation_window_refines (ev : Protocol.Schedule n) (t : Nat) (c : Protocol.Choice n)
+    (w next : ReservationWindow) (published : Bool)
+    (prior : Protocol.reservation ev c.owner t ≤ w.lastIssued) (covered : w.lastIssued ≤ w.ceiling)
+    (claimed : claimWindow c.owner c.best.tag w published = some next)
+    (round : c.round = next.lastIssued) (selected : ev t = .select c)
+    (write : c.request.kind = .write) :
+    Protocol.validReservation ev tagLimit t c ∧ Protocol.reservation ev c.owner (t + 1) ≤ next.lastIssued := by
+  obtain ⟨chosen, fits, _⟩ := claim_window_cases c.owner c.best.tag w next published claimed
+  have prev := Nat.le_trans prior (w.issued_le_floor covered)
+  have floor_le : nextRound n c.best.tag (Protocol.reservation ev c.owner t) ≤ next.lastIssued := by
+    rw [chosen]
+    unfold nextRound
+    omega
+  have earlier := Nat.le_trans prev (Nat.le_of_lt (nextRound_larger c.owner c.best.tag w.floor).1)
+  rw [← chosen] at earlier
+  refine ⟨fun _ => ⟨by simpa [round] using floor_le, ?_⟩, ?_⟩
+  · simpa [Protocol.tag_allocated c write, round] using fits
+  · simp [Protocol.reservation, selected, write, round, Nat.max_eq_left earlier]
+
+example : claimWindow (0 : Fin 3) 0 ⟨0, 0, false⟩ true = some ⟨1, 32, true⟩ ∧
+    claimWindow (0 : Fin 3) 4 ⟨1, 32, true⟩ false = some ⟨2, 32, true⟩ := by
+  decide
+
 inductive Publication where
   | durable
   | notApplied

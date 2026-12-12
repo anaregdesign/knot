@@ -21,3 +21,21 @@ From the repository root, run `benchmarks/run.sh` (`ATTEMPTS=60 REPEATS=2` by de
 The recovery fixture isolates replica 2 during the middle third of the run, writes a probe key via the majority, and measures background delivery to that replica after reconnecting. Recovery took 53.45 ms and 306.6 ms; the probe write and recovery wait are outside the timed client attempts. Failures are expected when a single-endpoint client contacts the minority or a recovering quorum is still in cooldown. Each compaction run completed one explicit checkpoint started alongside the reads; the fixture bypasses the production idle gate. p99 includes failed calls and, at only 60 samples, is the maximum observed latency.
 
 The original aggregate runs above did not isolate a cause. The benchmark's [interval observations](v0.md#implementation-qualification) use `knot_quorum_wait_seconds` by phase, `knot_tarp_call_seconds` by operation, `knot_tarp_cache_hits_total` and `knot_tarp_cache_misses_total`, and `knot_explicit_compact_seconds` and `knot_tarp_automatic_unlinked_bytes_total`. These show the actual work observed by the three Stores, including background repair. Quorum wait can overlap local Tarp calls, and Tarp calls on different replicas can overlap each other; neither is an additive breakdown of client latency. Compare results with identical counts, tools, filesystem, and fixture settings, keep the individual repeats, and report variation rather than a performance target.
+
+## Bottleneck diagnosis
+
+The instrumented baseline (`b85daf28f90aceb65b4da86b7cd71197e40b2587`) ran all five profiles three times at 120 attempts per profile and `GOMAXPROCS=8` on macOS 26.7.3, Darwin/arm64, with Go 1.27.3 and Tarp v0.23.0 on the same APFS/SSD fixture. In the mixed profile, across the three repeats:
+
+| Observation | Baseline range |
+| --- | ---: |
+| Mean SDK mutation | 55.30-59.42 ms |
+| Mean query / apply phase | 1.37-1.86 / 35.46-37.62 ms |
+| Tarp Put count / mean | 192-193 / 29.42-30.45 ms |
+| Mean Tarp Get / Scan | 4.07-5.45 / 877-913 us |
+| LRU misses / automatic unlinked bytes / explicit checkpoints | 0 / 0 / 0 |
+
+Hot reads had no apply phase and at most one Put from work overlapping the snapshot boundary. In the compaction controls, one deliberate checkpoint took 57-78 ms, but the mixed profile had none. Isolation and recovery did one apply for the untimed probe, not a sustained mutation load. The measured interval may include trailing work from seeding; it also includes background repair and is not summed into client latency.
+
+The mixed workload issues 48 mutations. Before each apply dispatch the coordinator waited for one serialized, durable reservation Put, in addition to the entry Puts at the replicas. The baseline observed about four Puts per mutation in the interval, consistent with one reservation plus installation by all three replicas, including any background catch-up. Together with the short Get timings and no observed cache miss or mixed-profile checkpoint, this identifies durable publication as the expensive path and the per-mutation reservation publication as work the Store can safely amortize. The histograms do not identify how much of any individual apply or Put overlaps, or how much elapsed time will be saved.
+
+The candidate is the [bounded durable interval](v0.md#durable-local-state), not an asynchronous entry commit, changed quorum, or lighter fixture. Compare the same binaries' workloads in alternating baseline/after order, and look for fewer mixed-profile Tarp Puts and lower mixed-profile SDK mutation latency across repeated pairs without introducing errors in healthy profiles. Check the other profiles and empirical variation separately.

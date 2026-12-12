@@ -170,6 +170,7 @@ def online (ev : Schedule n) (i : Fin n) : Nat → Bool
     | .reopen peer => if i = peer then true else online ev i t
     | _ => online ev i t
 
+/-- The greatest selected round. A physical reservation may cover higher unused rounds. -/
 def reservation (ev : Schedule n) (i : Fin n) : Nat → Nat
   | 0 => 0
   | t + 1 =>
@@ -253,7 +254,7 @@ def validCertificate (ev : Schedule n) (c : Choice n) (atSelection t : Nat) : Ce
 
 def validReservation (ev : Schedule n) (limit t : Nat) (c : Choice n) : Prop :=
   c.request.kind = .write →
-    c.round = nextRound n c.best.tag (reservation ev c.owner t) ∧ c.entry.tag ≤ limit
+    nextRound n c.best.tag (reservation ev c.owner t) ≤ c.round ∧ c.entry.tag ≤ limit
 
 def ValidAt (ev : Schedule n) (limit t : Nat) : Prop :=
   match ev t with
@@ -299,8 +300,7 @@ theorem reserves_new_round {ev : Schedule n} {limit t : Nat} {c : Choice n}
   simp only [ValidAt, chosen] at accepted
   obtain ⟨round, cap⟩ := accepted.2.2.2.2.2.2 write
   refine ⟨?_, ?_, cap⟩
-  · rw [round]
-    exact (nextRound_larger c.owner c.best.tag (reservation ev c.owner t)).1
+  · exact Nat.lt_of_lt_of_le (nextRound_larger c.owner c.best.tag (reservation ev c.owner t)).1 round
   · simp [reservation, chosen, write, Nat.le_max_left]
 
 theorem round_never_reused {ev : Schedule n} {limit : Nat} (valid : Accepted ev limit)
@@ -383,8 +383,11 @@ theorem mutations_exceed_query {ev : Schedule n} {limit t : Nat} {c : Choice n}
     c.best.tag < c.entry.tag := by
   have picked := valid t
   simp only [ValidAt, chosen] at picked
-  rw [tag_allocated c write, (picked.2.2.2.2.2.2 write).1]
-  exact (nextRound_larger c.owner c.best.tag (reservation ev c.owner t)).2
+  rw [tag_allocated c write]
+  have product := Nat.mul_le_mul_right n (picked.2.2.2.2.2.2 write).1
+  refine Nat.lt_of_lt_of_le (nextRound_larger c.owner c.best.tag (reservation ev c.owner t)).2 ?_
+  unfold orderTag
+  omega
 
 def Origin (ev : Schedule n) (t : Nat) (e : Entry) : Prop :=
   e = initial ∨ ∃ atSelection c, atSelection ≤ t ∧ ev atSelection = .select c ∧
@@ -502,7 +505,7 @@ theorem votes_enable_choice (ev : Schedule n) (limit t : Nat) (c : Choice n)
   let choice := { c with round := nextRound n c.best.tag (reservation ev c.owner t) }
   refine ⟨choice, rfl, rfl, fun step => ?_⟩
   simp only [ValidAt, step]
-  refine ⟨opened, invocation, ownerOnline, firstChoice, majority, votes, fun write => ⟨rfl, ?_⟩⟩
+  refine ⟨opened, invocation, ownerOnline, firstChoice, majority, votes, fun write => ⟨Nat.le_refl _, ?_⟩⟩
   rw [tag_allocated choice write]
   exact fits write
 
