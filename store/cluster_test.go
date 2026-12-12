@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -152,10 +153,11 @@ func testClient(t testing.TB, files certificateFiles, endpoints ...string) *sdk.
 }
 
 type testFaults struct {
-	isolated  atomic.Int32 // One plus the isolated replica ID; zero leaves all links open.
-	loseApply atomic.Bool
-	duplicate atomic.Bool
-	putCalls  atomic.Int64
+	isolated      atomic.Int32 // One plus the isolated replica ID; zero leaves all links open.
+	loseApply     atomic.Bool
+	duplicate     atomic.Bool
+	putCalls      atomic.Int64
+	blockedRepair atomic.Int64
 }
 
 func (f *testFaults) wrap(next http.Handler, target int) http.Handler {
@@ -171,6 +173,9 @@ func (f *testFaults) wrap(next http.Handler, target int) http.Handler {
 					sender, _ = strconv.Atoi(filepath.Base(r.TLS.PeerCertificates[0].URIs[0].Path))
 				}
 				if isolated == target || isolated == sender {
+					if isolated == target && r.URL.Path == peerv1connect.PeerServiceRepairProcedure {
+						f.blockedRepair.Add(1)
+					}
 					http.Error(w, "partition fixture", http.StatusServiceUnavailable)
 					return
 				}
@@ -204,6 +209,7 @@ func (f *testFaults) wrap(next http.Handler, target int) http.Handler {
 
 type testStores struct {
 	nodes     [3]*node
+	stop      [3]func()
 	endpoints []string
 	clients   [3]*sdk.Client
 	identity  certificateFiles
@@ -214,10 +220,10 @@ type testStores struct {
 
 func startTestStores(t testing.TB) *testStores {
 	t.Helper()
-	return startTestStoresWith(t, nil)
+	return startTestStoresWith(t, 0, nil)
 }
 
-func startTestStoresWith(t testing.TB, wrap func(int, http.Handler) http.Handler) *testStores {
+func startTestStoresWith(t testing.TB, repairInterval time.Duration, wrap func(int, http.Handler) http.Handler) *testStores {
 	t.Helper()
 	pki := newTestPKI(t)
 	s := &testStores{identity: pki.issue(t, "client/test"), pki: pki}
@@ -230,7 +236,11 @@ func startTestStoresWith(t testing.TB, wrap func(int, http.Handler) http.Handler
 		s.replicas[i] = pki.issue(t, fmt.Sprintf("replica/%d", i))
 		ctx, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
-		n, err := openNode(ctx, testConfig(t, s.replicas[i], s.endpoints, i), slog.New(slog.DiscardHandler))
+		cfg := testConfig(t, s.replicas[i], s.endpoints, i)
+		if repairInterval != 0 {
+			cfg.RepairInterval = repairInterval
+		}
+		n, err := openNode(ctx, cfg, slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -241,12 +251,13 @@ func startTestStoresWith(t testing.TB, wrap func(int, http.Handler) http.Handler
 		s.nodes[i] = n
 		done := make(chan error, 1)
 		go func() { done <- n.serve(ctx, l) }()
-		t.Cleanup(func() {
+		s.stop[i] = sync.OnceFunc(func() {
 			cancel()
 			if err := errors.Join(<-done, n.close()); err != nil {
 				t.Error(err)
 			}
 		})
+		t.Cleanup(s.stop[i])
 		s.clients[i] = testClient(t, s.identity, s.endpoints[i])
 	}
 	return s
@@ -306,11 +317,21 @@ func TestThreeStorePartitionAndRepair(t *testing.T) {
 	if e, err := s.nodes[2].db.Sample(ctx, empty); err != nil || e.Tag != 0 {
 		t.Fatalf("isolated replica already held the new value: %+v, %v", e, err)
 	}
+	gone := core.Key{Space: "tests", Bytes: []byte("gone")}
+	wantValue, valueErr := s.nodes[0].db.Sample(ctx, empty)
+	wantTombstone, tombErr := s.nodes[1].db.Sample(ctx, gone)
+	if valueErr != nil || tombErr != nil || !wantValue.Present || wantValue.Tag == 0 ||
+		wantTombstone.Present || wantTombstone.Tag == 0 {
+		t.Fatalf("invalid source snapshots: %+v/%v, %+v/%v", wantValue, valueErr, wantTombstone, tombErr)
+	}
+	await(t, "a Repair refused by the isolated destination", func() bool {
+		return s.faults.blockedRepair.Load() > 0
+	})
 	s.faults.isolated.Store(0)
-	await(t, "background catch-up of untouched value and tombstone", func() bool {
+	await(t, "a later probe and original-tag background catch-up", func() bool {
 		present, e1 := s.nodes[2].db.Sample(ctx, empty)
-		gone, e2 := s.nodes[2].db.Sample(ctx, core.Key{Space: "tests", Bytes: []byte("gone")})
-		return e1 == nil && e2 == nil && present.Tag > 0 && present.Present && gone.Tag > 0 && !gone.Present
+		deleted, e2 := s.nodes[2].db.Sample(ctx, gone)
+		return e1 == nil && e2 == nil && present.Equal(wantValue) && deleted.Equal(wantTombstone)
 	})
 	for _, n := range s.nodes {
 		e, err := n.db.Sample(ctx, core.Key{Space: "tests", Bytes: []byte("rejected")})

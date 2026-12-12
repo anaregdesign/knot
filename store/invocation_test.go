@@ -93,7 +93,7 @@ func TestPeerStreamsKeepExactContext(t *testing.T) {
 	}
 	var queryCount atomic.Uint32
 	var wrongPhase atomic.Bool
-	s := startTestStoresWith(t, func(i int, next http.Handler) http.Handler {
+	s := startTestStoresWith(t, 0, func(i int, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if i == 1 {
 				switch r.URL.Path {
@@ -172,7 +172,7 @@ func TestMutationDeadlineCanPrecedeDispatch(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	entered, release, handled := make(chan struct{}), make(chan struct{}), make(chan int, 1)
-	s := startTestStoresWith(t, func(i int, next http.Handler) http.Handler {
+	s := startTestStoresWith(t, 0, func(i int, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if i != 0 || r.URL.Path != knotv1connect.StoreServicePutProcedure {
 				next.ServeHTTP(w, r)
@@ -238,7 +238,7 @@ func TestSDKEndpointPolicy(t *testing.T) {
 	var readCalls, deleteCalls [3]atomic.Uint32
 	var redirect atomic.Bool
 	var redirected atomic.Uint32
-	s := startTestStoresWith(t, func(i int, next http.Handler) http.Handler {
+	s := startTestStoresWith(t, 0, func(i int, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case knotv1connect.StoreServiceReadProcedure:
