@@ -212,4 +212,59 @@ theorem mutations_never_retry (unavailable : Bool) : retryable .write unavailabl
 
 end Transport
 
+section Maintenance
+
+def scanPage (size turn : Nat) (xs : List α) : List α := (xs.drop (turn * size)).take size
+
+theorem bounded_scan_covers_index (xs : List α) (size : Nat) (positive : 0 < size)
+    (i : Fin xs.length) : ∃ page, xs[i.val] ∈ scanPage size page xs := by
+  refine ⟨i.val / size, ?_⟩
+  have modLt := Nat.mod_lt i.val positive
+  have splitIndex := Nat.mod_add_div' i.val size
+  have inPage : i.val % size < (scanPage size (i.val / size) xs).length := by
+    simp [scanPage]
+    omega
+  have same : (scanPage size (i.val / size) xs)[i.val % size] = xs[i.val] := by
+    simp only [scanPage, List.getElem_take, List.getElem_drop]
+    congr 1
+    omega
+  rw [← same]
+  exact List.getElem_mem inPage
+
+theorem repair_keeps_tag_and_reservation (ev : Protocol.Schedule n) (limit t sent : Nat)
+    (i : Fin n) (incoming : Entry) (valid : Protocol.Accepted ev limit)
+    (step : ev t = .repairApply sent i incoming) :
+    (∃ source, ev sent = .repairSend source i incoming ∧ incoming = Protocol.durable ev source sent) ∧
+      Protocol.durable ev i (t + 1) = install (Protocol.durable ev i t) incoming ∧
+      Protocol.reservation ev i (t + 1) = Protocol.reservation ev i t := by
+  have message := valid t
+  simp only [Protocol.ValidAt, step] at message
+  have delivered : Protocol.delivery ev t i = some incoming := by simp [Protocol.delivery, step]
+  refine ⟨?_, Protocol.durable_apply delivered, by simp [Protocol.reservation, step]⟩
+  have packet := message.2.1
+  cases eq : ev sent <;> simp [Protocol.isSent, eq] at packet
+  obtain ⟨rfl, rfl⟩ := packet
+  have source := valid sent
+  simp only [Protocol.ValidAt, eq] at source
+  exact ⟨_, rfl, source.2.symm⟩
+
+def mayProbe (retryAt now : Nat) (inFlight : Bool) : Bool :=
+  decide (retryAt ≤ now) && !inFlight
+
+theorem cooldown_allows_probe (failed interval : Nat) :
+    mayProbe (failed + interval) (failed + interval) false = true := by
+  simp [mayProbe]
+
+def mayCompact (active idle needed free reserve live : Nat) : Bool :=
+  decide (active = 0 ∧ needed ≤ idle ∧ reserve ≤ free ∧ live ≤ (free - reserve) / 2)
+
+theorem maintenance_respects_headroom (active idle needed free reserve live : Nat)
+    (admitted : mayCompact active idle needed free reserve live = true) :
+    active = 0 ∧ needed ≤ idle ∧ reserve + 2 * live ≤ free := by
+  unfold mayCompact at admitted
+  obtain ⟨zero, quiet, enough, doubles⟩ := of_decide_eq_true admitted
+  exact ⟨zero, quiet, by omega⟩
+
+end Maintenance
+
 end Knot.V0
