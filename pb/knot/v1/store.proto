@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package knot.v1;
+
+option go_package = "github.com/anaregdesign/knot/pb/knot/v1;knotv1";
+
+service StoreService {
+  rpc Read(ReadRequest) returns (ReadResponse);
+  rpc Put(PutRequest) returns (PutResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+}
+
+message Key {
+  string keyspace = 1;
+  bytes key = 2;
+}
+
+message Absent {}
+
+message ReadRequest {
+  Key key = 1;
+}
+
+message ReadResponse {
+  oneof result {
+    bytes value = 1;
+    Absent absent = 2;
+  }
+}
+
+message PutRequest {
+  Key key = 1;
+  bytes value = 2;
+}
+
+message PutResponse {}
+
+message DeleteRequest {
+  Key key = 1;
+}
+
+message DeleteResponse {}
+
+enum MutationOutcome {
+  MUTATION_OUTCOME_UNSPECIFIED = 0;
+  MUTATION_OUTCOME_REJECTED = 1;
+  MUTATION_OUTCOME_UNKNOWN = 2;
+}
+
+message MutationFailure {
+  MutationOutcome outcome = 1;
+}

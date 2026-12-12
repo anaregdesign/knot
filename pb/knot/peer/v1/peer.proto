@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package knot.peer.v1;
+
+import "knot/v1/store.proto";
+
+option go_package = "github.com/anaregdesign/knot/pb/knot/peer/v1;peerv1";
+
+service PeerService {
+  rpc Query(QueryRequest) returns (QueryResponse);
+  rpc Apply(ApplyRequest) returns (ApplyResponse);
+  rpc Repair(RepairRequest) returns (RepairResponse);
+}
+
+message Token {
+  bytes operation_id = 1;
+  uint32 sender_id = 2;
+}
+
+message Receipt {
+  Token token = 1;
+  uint32 replica_id = 2;
+}
+
+message Entry {
+  uint64 tag = 1;
+  oneof state {
+    bytes value = 2;
+    knot.v1.Absent tombstone = 3;
+  }
+}
+
+message QueryRequest {
+  Token token = 1;
+  knot.v1.Key key = 2;
+}
+
+message QueryResponse {
+  Receipt receipt = 1;
+  Entry entry = 2;
+}
+
+message ApplyRequest {
+  Token token = 1;
+  knot.v1.Key key = 2;
+  Entry entry = 3;
+}
+
+message ApplyResponse {
+  Receipt receipt = 1;
+  uint64 durable_tag = 2;
+}
+
+message RepairRequest {
+  Token token = 1;
+  knot.v1.Key key = 2;
+  Entry entry = 3;
+}
+
+message RepairResponse {
+  Receipt receipt = 1;
+  uint64 durable_tag = 2;
+}
