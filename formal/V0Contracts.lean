@@ -312,4 +312,101 @@ theorem bootstrap_requires_publication (parentSynced markerDurable : Bool)
 
 end Qualification
 
+section Release
+
+def canonicalDecimal : List Char → Bool
+  | [] => false
+  | '0' :: rest => rest.isEmpty
+  | first :: rest => first.isDigit && rest.all Char.isDigit
+
+def releaseTagParts : List Char → List (List Char)
+  | [] => [[]]
+  | '.' :: rest => [] :: releaseTagParts rest
+  | ch :: rest =>
+    match releaseTagParts rest with
+    | [] => [[ch]]
+    | part :: parts => (ch :: part) :: parts
+
+def releaseTagAllowed (tag : String) : Bool :=
+  match releaseTagParts tag.toList with
+  | [['v', '0'], minor, patch] =>
+    decide (tag.length ≤ 128) && canonicalDecimal minor && canonicalDecimal patch
+  | _ => false
+
+theorem checked_release_tag (tag : String) (valid : releaseTagAllowed tag = true) :
+    ∃ minor patch, releaseTagParts tag.toList = [['v', '0'], minor, patch] ∧ tag.length ≤ 128 ∧
+      canonicalDecimal minor = true ∧ canonicalDecimal patch = true := by
+  unfold releaseTagAllowed at valid
+  split at valid
+  · rename_i minor patch parts
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at valid
+    exact ⟨minor, patch, parts, valid.1.1, valid.1.2, valid.2⟩
+  · contradiction
+
+inductive ReleaseEvent where
+  | branch
+  | pullRequest
+  | createdTag (tag : String)
+  | other
+
+structure ReleaseTargets where
+  modulePath : String
+  version : String
+  image : String
+
+def releaseTargets (tag : String) : ReleaseTargets :=
+  ⟨"github.com/anaregdesign/knot", tag, "ghcr.io/anaregdesign/knot-store:" ++ tag⟩
+
+def publicationPlan (upstream leanPassed preflightPassed : Bool) :
+    ReleaseEvent → Option ReleaseTargets
+  | .createdTag tag =>
+    if upstream && leanPassed && preflightPassed && releaseTagAllowed tag then
+      some (releaseTargets tag)
+    else none
+  | _ => none
+
+theorem publication_requires_verified_new_tag (upstream leanPassed preflightPassed : Bool)
+    (event : ReleaseEvent) (target : ReleaseTargets)
+    (plan : publicationPlan upstream leanPassed preflightPassed event = some target) :
+    upstream = true ∧ leanPassed = true ∧ preflightPassed = true ∧
+      ∃ tag, event = .createdTag tag ∧ releaseTagAllowed tag = true := by
+  cases event <;> simp only [publicationPlan] at plan
+  case createdTag tag =>
+    split at plan
+    · rename_i checks
+      simp only [Bool.and_eq_true] at checks
+      exact ⟨checks.1.1.1, checks.1.1.2, checks.1.2, tag, rfl, checks.2⟩
+    · contradiction
+  all_goals contradiction
+
+theorem release_coordinates_agree (upstream leanPassed preflightPassed : Bool)
+    (event : ReleaseEvent) (target : ReleaseTargets)
+    (plan : publicationPlan upstream leanPassed preflightPassed event = some target) :
+    event = .createdTag target.version ∧
+      target.modulePath = "github.com/anaregdesign/knot" ∧
+      target.image = "ghcr.io/anaregdesign/knot-store:" ++ target.version := by
+  obtain ⟨official, lean, preflight, tag, rfl, valid⟩ :=
+    publication_requires_verified_new_tag upstream leanPassed preflightPassed event target plan
+  have same : releaseTargets tag = target := by
+    simpa [publicationPlan, official, lean, preflight, valid] using plan
+  subst target
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem nonrelease_events_never_publish (upstream leanPassed preflightPassed : Bool) :
+    publicationPlan upstream leanPassed preflightPassed .branch = none ∧
+      publicationPlan upstream leanPassed preflightPassed .pullRequest = none ∧
+      publicationPlan upstream leanPassed preflightPassed .other = none :=
+  ⟨rfl, rfl, rfl⟩
+
+example : publicationPlan true true true (.createdTag "v0.1.2") =
+    some (releaseTargets "v0.1.2") := by
+  have valid : releaseTagAllowed "v0.1.2" = true := by decide
+  simp [publicationPlan, valid]
+
+example : (["0.1.2", "v1.1.2", "v0.01.2", "v0.1.2-rc.1", "v0.1.2+3"].all
+    fun tag => !releaseTagAllowed tag) = true := by
+  decide
+
+end Release
+
 end Knot.V0

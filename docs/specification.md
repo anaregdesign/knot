@@ -66,10 +66,12 @@ Version-control the Buf configuration, pin the Buf CLI and generation plugin ver
 
 Follow the [development process](development.md) to keep these artifacts in sync as requirements change.
 
-Release `pb` and `sdk` as Go packages and `store` as a container image. Start each release from a Git tag. During `v0.x.x`, releases **do not guarantee backward compatibility** for the API, SDK, Protobuf wire format, or persistent format. Breaking changes are allowed. Do not assume that versions can run together or read data written by an older release. Remove code paths that exist only to preserve compatibility. In each Protobuf message, assign the lowest valid field numbers starting at 1 without gaps for compatibility; skip the Protobuf-prohibited range 19000 through 19999 and never use an invalid field number. Do not require `buf breaking` to pass in `v0.x.x`.
+Release `pb` and `sdk` in the single Go module `github.com/anaregdesign/knot` from a shared `v0.MINOR.PATCH` Git tag. From the same revision and version, publish the Linux Store image to `ghcr.io/anaregdesign/knot-store` for amd64 and arm64. Only a newly pushed canonical v0 tag in the upstream repository can publish the image, and only after verification. Branch and pull request builds may smoke-test artifacts but must not publish them. The [v0 release contract](v0.md#release-contract) defines the tag and verification rules; the [operations guide](operations.md) covers deployment, recovery, and release procedures.
+
+During `v0.x.x`, releases **do not guarantee backward compatibility** for the API, SDK, Protobuf wire format, or persistent format. Breaking changes are allowed. Do not assume that versions can run together or read data written by an older release. Remove code paths that exist only to preserve compatibility. In each Protobuf message, assign the lowest valid field numbers starting at 1 without gaps for compatibility; skip the Protobuf-prohibited range 19000 through 19999 and never use an invalid field number. Do not require `buf breaking` to pass in `v0.x.x`.
 
 Use English for repository documentation, issues, pull requests, and commit messages. Prefer short-lived branches in `type/description` form (for example `docs/initial-specification`) and Conventional Commits (for example `docs: specify Knot's initial contract`). Use standard GitHub Issue labels and link relevant work back to its issue when one exists.
 
 ## Open contracts
 
-The module release and image registry arrangements remain open. Dynamic membership, per-Keyspace authorization, and recovery under a lost replica identity are outside the fixed-membership v0 baseline.
+Dynamic membership, per-Keyspace authorization, and recovery under a lost replica identity are outside the fixed-membership v0 baseline.
