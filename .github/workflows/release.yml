@@ -43,6 +43,15 @@ jobs:
           fi
           go vet ./pb/... ./sdk/... ./store/...
           go test -race ./pb/... ./sdk/... ./store/...
+      - name: Verify standalone module manifests
+        env:
+          GOWORK: 'off'
+          GONOPROXY: github.com/anaregdesign/knot/*
+          GONOSUMDB: github.com/anaregdesign/knot/*
+        run: |
+          for module in pb sdk store; do
+            go -C "$module" mod tidy -diff
+          done
       - name: Smoke-test the native Store image
         run: |
           docker build -f store/Dockerfile -t knot-store:smoke .
