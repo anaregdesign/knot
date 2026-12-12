@@ -37,6 +37,8 @@ For a replacement or reservation refill, only a successful Tarp call supplies ne
 
 The [v0 maintenance worker](v0.md#repair-and-maintenance) scans bounded pages of live entries independently of foreground requests and offers each original tagged entry to every peer on repeated sweeps. Per-peer backoff leaves later probe opportunities. Optional explicit compaction is admitted only after a foreground idle interval and a free-space check, and requests cancellation when foreground work arrives.
 
+Qualification inspects exact tags before client recovery reads, including a key inserted behind a scan cursor and a target that first failed a repair. Test retained callbacks and durable checkpoint records separately from Tarp's internal cutoff and the deployment's storage qualification.
+
 ## API, identity, and configuration
 
 Implement Knot in Go with the standard library and Tarp, ConnectRPC, Protocol Buffers, and Prometheus as the direct product dependency set. Buf and Lean are development tools. The [feasibility construction](feasibility.md) explains how the selected APIs compose under stated assumptions; it does not claim each dependency is indispensable, that there are no transitive dependencies, or that a Go implementation has been verified.

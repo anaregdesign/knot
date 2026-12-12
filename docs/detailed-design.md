@@ -70,6 +70,8 @@ At a stable cut fix a finite set of live entry keys, a surviving replica with th
 
 Run ordinary or key-ordered **explicit** compaction only after the configured local quiet interval, free-space check and operator capacity qualification. Release foreground pressure by cancellation and deferral; neither Go cancellation nor storage I/O is instant preemption. Automatic cleaning has Tarp's own admission and is not controlled by the explicit-mode setting. Successful physical compaction preserves live records and the committed suffix, including Knot tombstones, ceilings and the marker. It is not repair, proof of freshness, a full media scrub, or permission to forget a tag. Measure automatic and explicit work separately. The deployment still needs finite headroom for incoming records and scratch space.
 
+`sweep_reset_revisits_behind_cursor` derives renewed eligibility from the range rule on a fresh page, not sweep fairness. `older_repair_retains_record_and_ceiling` uses the ordinary install guard, and `restart_fences_old_capture` uses the source incarnation guard. For each mode, `checkpoint_preserves_committed_suffix` compares taking a whole-record snapshot at a cutoff and replaying the suffix with folding all committed assignments. The caller observes a checkpoint call, not the cutoff itself; Tarp must preserve logical state under its documented selector contract. Cancellation and error observation do not authorize any logical record deletion.
+
 ## 5. Boundaries supplied by the pinned primitives
 
 Each contract below is an input to the adapter design. None supplies Knot's quorum guarantee.

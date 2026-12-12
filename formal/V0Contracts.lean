@@ -545,6 +545,20 @@ theorem maintenance_respects_headroom (active idle needed free reserve live : Na
   obtain ⟨zero, quiet, enough, doubles⟩ := of_decide_eq_true admitted
   exact ⟨zero, quiet, by omega⟩
 
+def assignRecord {κ α : Type} [DecidableEq κ] (live : κ → Option α) (write : κ × α) :
+    κ → Option α :=
+  fun key => if key = write.1 then some write.2 else live key
+
+theorem checkpoint_preserves_committed_suffix {κ α : Type} [DecidableEq κ]
+    (before : κ → Option α) (throughCut suffix : List (κ × α)) :
+    (suffix.foldl assignRecord (throughCut.foldl assignRecord before)) =
+      (throughCut ++ suffix).foldl assignRecord before := by rw [List.foldl_append]
+
+theorem checkpoint_suffix_keeps_later_assignment {κ α : Type} [DecidableEq κ]
+    (before : κ → Option α) (throughCut suffix : List (κ × α)) (key : κ) (value : α) :
+    ((suffix ++ [(key, value)]).foldl assignRecord (throughCut.foldl assignRecord before)) key =
+      some value := by simp [List.foldl_append, assignRecord]
+
 end Maintenance
 
 section Qualification

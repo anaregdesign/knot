@@ -36,8 +36,13 @@ import StoreExamples
 #print axioms Knot.Store.failed_refill_never_issues
 #print axioms Knot.Store.recognized_reopen_preserves_frontier
 #print axioms Knot.Store.repair_does_not_change_ceilings
+#print axioms Knot.Store.older_repair_retains_record_and_ceiling
+#print axioms Knot.Store.restart_fences_old_capture
 #print axioms Knot.Store.same_key_same_tag
 #print axioms Knot.Store.scan_cursor_strict
+#print axioms Knot.Store.sweep_reset_revisits_behind_cursor
+#print axioms Knot.V0.checkpoint_preserves_committed_suffix
+#print axioms Knot.V0.checkpoint_suffix_keeps_later_assignment
 #print axioms Knot.Store.stable_key_gets_offers
 #print axioms Knot.Store.bounded_sweeps_converge
 #print axioms Knot.Store.initial_absence_needs_no_repair

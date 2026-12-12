@@ -6,6 +6,9 @@ open V0 (Key Bytes)
 
 def byteLess (a b : UInt8) : Prop := a.toNat < b.toNat
 
+instance : DecidableRel byteLess :=
+  fun a b => inferInstanceAs (Decidable (a.toNat < b.toNat))
+
 /-- Tarp's inclusive lower bound can express strict advancement, even if a
     later record key extends the last key with a zero byte. -/
 theorem scan_cursor_strict (last key : Bytes) :
@@ -39,6 +42,33 @@ theorem scan_cursor_strict (last key : Bytes) :
         · exact Or.inr ⟨eq, Or.inl same⟩
         · exact Or.inl less
         · exact Or.inr ⟨eq, Or.inr greater⟩
+
+theorem sweep_reset_revisits_behind_cursor (last key : Bytes)
+   (behind : ¬ List.Lex byteLess last key) (entries : List Bytes)
+   (inserted : key ∈ entries) :
+   key ∉ entries.filter (fun k => decide (last ++ [0] = k ∨
+     List.Lex byteLess (last ++ [0]) k)) ∧ key ∈ entries := by
+ refine ⟨?_, inserted⟩
+ intro selected
+ exact behind ((scan_cursor_strict last key).mpr (of_decide_eq_true (List.mem_filter.mp selected).2))
+
+theorem older_repair_retains_record_and_ceiling {h : History n} {k : Key} {s rpc t : Nat}
+   {source peer auth : Fin n} {e : Entry}
+   (delivered : h t = .repair k s rpc source peer auth e .confirmed)
+   (older : e.tag < (record h peer k t).tag) :
+   record h peer k (t + 1) = record h peer k t ∧
+     (window h peer k (t + 1)).ceiling = (window h peer k t).ceiling := by
+ refine ⟨?_, repair_does_not_change_ceilings delivered peer k⟩
+ simp [record, incoming, delivered, Action.delivery, Finish.published,
+   settled_record_refines_install, install_older (Nat.le_of_lt older)]
+
+theorem restart_fences_old_capture {cfg : Config} {h : History n} (run : Reachable cfg h)
+   {k : Key} {captured crash sent : Nat} {source target : Fin n} {e : Entry}
+   (before : captured ≤ crash) (after : crash < sent) (stopped : h crash = .crash source)
+   (offered : h sent = .offer k captured source target e) : False := by
+ have step := run sent
+ simp only [Step, offered] at step
+ exact step.2.2.2 ⟨crash, after⟩ before stopped
 
 /-- Delivery-side scheduling premise, not a Knot safety guard: each stable
     page is repeatedly usable for each eligible destination. False for a
