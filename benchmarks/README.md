@@ -37,6 +37,8 @@ The profile design draws on Hitch's [workload runner](https://github.com/anaregd
 
 ## Executed dry run
 
+The [refined Store conformance repeats](../docs/qualification.md#refined-store-conformance-dry-runs) record three later runs with the same workload configuration, including attempts/s and variation. The single-run record below remains the original workload dry run.
+
 The command above passed on `a7679121172c8f1b658c6d8206d669e33f2a94ce` with Go 1.27.3, Tarp v0.23.0, an Apple M3 Max on macOS 26.7.3 (Darwin/arm64), and temporary databases on local APFS. All nine profiles completed in about 24 seconds. All 440 timed attempts succeeded and no timed mutation was rejected or unknown. SDK values/absence, installed churn tombstones, all planned phase and method counts, and finite, nonnegative metric observations were checked. The latencies below are single-run coverage evidence; with 40 or fewer samples per method, p99 is that method's slowest sample.
 
 | Profile / phase | Peak calls | Successful Read / Put / Delete | p99 by method (ms) | Coverage |

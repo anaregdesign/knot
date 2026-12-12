@@ -8,6 +8,36 @@ The Go suite exercises three TLS Stores with separate Tarp directories and ident
 
 These are functional and process-recovery results. They do not qualify cold power loss, device and filesystem flush behavior, or a production storage stack. Validate durable acknowledgment and restart on the intended filesystem, device, mount options, and exact versions before deploying there. A test performed on another Tarp revision does not transfer to this one.
 
+## Refined Store conformance dry runs
+
+On [`2d7e101`](https://github.com/anaregdesign/knot/commit/2d7e101d3e9dcb0e94e126984c86069e0d1288fa), `go vet ./pb/... ./sdk/... ./store/...` and `go test -race ./pb/... ./sdk/... ./store/...` passed. The history suite checked 14 operations per exact key across two Keyspaces, including overlapping Put/Delete/Read and delayed Apply replay on the three-Store mTLS fixture. The observed-outcome case required a pending timed-out mutation to explain a later Read and rejected an interpretation that included the known-rejected attempt as successful. The partition, passive repair and acknowledged process restart were checked separately.
+
+Run the following command three times sequentially, with separate logs, on the same host. These runs used Go `1.27.3` on Darwin/arm64, macOS `26.7.3`, an Apple M3 Max, Tarp `v0.23.0`, and fresh local APFS/SSD databases. The loopback fixture used mTLS, a 1 s phase budget, a 30 ms repair interval, two records per page, and a 50 ms peer cooldown.
+
+```sh
+GOMAXPROCS=8 PROFILES=all ATTEMPTS=40 SEED=42 bash benchmarks/run-workloads.sh
+```
+
+Each run succeeded on all 440 timed calls (1,320 over three runs): zero failed Reads, rejected mutations, or unknown mutations in the timed phases. Worker counts below were also the observed peak concurrency. Rates and nearest-rank p99 are ranges across the three runs; for at most 40 samples per method, p99 is its slowest observed call.
+
+| Profile or phase | Workers | Successful Read / Put / Delete per run | Attempts/s | p99 Read / Put / Delete (ms) |
+| --- | ---: | ---: | ---: | --- |
+| `read-1` | 1 | 40 / 0 / 0 | 863.26-1018.82 | 2.43-3.61 / - / - |
+| `read-8` | 8 | 40 / 0 / 0 | 1379.74-1783.53 | 7.08-7.76 / - / - |
+| `mixed-uniform` | 4 | 28 / 8 / 4 | 59.15-65.53 | 62.35-80.31 / 148.15-244.79 / 199.28-219.96 |
+| `mixed-skew` | 4 | 28 / 8 / 4 | 60.91-67.14 | 86.61-106.99 / 204.81-242.29 / 158.25-205.18 |
+| `large-overwrite` | 4 | 0 / 40 / 0 | 19.80-21.35 | - / 295.10-345.17 / - |
+| `churn` | 4 | 0 / 20 / 20 | 16.91-19.93 | - / 304.84-371.33 / 261.30-309.53 |
+| `isolation` / steady | 4 | 40 / 0 / 0 | 844.88-1200.69 | 5.73-10.32 / - / - |
+| `isolation` / majority | 4 | 28 / 8 / 4 | 69.80-80.37 | 66.91-85.50 / 150.74-220.80 / 146.60-191.36 |
+| `isolation` / restored | 4 | 40 / 0 / 0 | 1016.11-1383.49 | 5.72-10.28 / - / - |
+| `compact` | 4 | 28 / 8 / 4 | 57.31-64.94 | 79.81-99.93 / 186.34-222.35 / 216.68-280.48 |
+| `key-order` | 4 | 28 / 8 / 4 | 61.24-68.54 | 78.63-116.89 / 149.56-187.91 / 234.99-244.13 |
+
+Each isolation run separately observed one unavailable minority Read, one known-rejected Put, and one unknown Put from one incoming mutation RPC. The minority installed the original value at tag 4 and tombstone at tag 8 (superseding tag 4) **before** resumed client reads, in 301.06, 370.30, and 264.75 ms. Each maintenance run exported one successful checkpoint of the intended mode. The ordinary calls overlapped 32, 27, and 32 timed RPCs; key-ordered calls overlapped 30, 24, and 27. These intervals do not identify the engine's cutoff.
+
+The runner validated phase, Tarp, LRU and checkpoint metrics as well as payloads and churn tombstones. For example, each uniform mix recorded 40 query samples, 12-13 apply samples, 39-41 Tarp Puts, 11-14 scans, and 165-175 LRU hits, with no measured LRU misses or reclaimed bytes. These observations include concurrent work and are not additive latency components. This is coverage and run-to-run variation, not a speedup, a recovery deadline, or qualification of flushes and cold power interruption on the intended device.
+
 ## Workload measurements
 
 These are the historical `BenchmarkThreeStore` measurements. The separate [selectable workload suite](../benchmarks/README.md) uses new scenarios; it is not a replacement for the matched reproduction below.
