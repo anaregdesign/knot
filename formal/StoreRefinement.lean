@@ -439,8 +439,12 @@ theorem failed_refill_never_issues {h : History n} {t : Nat} {j : Join n}
     let after := window h j.call.owner j.call.key (t + 1)
     after.lastIssued = before.lastIssued ∧ after.retained = false ∧
       after.ceiling = if f.published then candidate.ceiling else before.ceiling := by
-  cases f <;> simp [window, updateWindow, event, Action.replacement, Action.refill, discard,
-    Action.disabled, Finish.published]
+  have cleared : discard (.reserveError j f candidate) j.call.owner j.call.key = true := by
+    change (decide ((some j.call.owner : Option (Fin n)) = some j.call.owner) || false) = true
+    rw [Bool.or_false, decide_eq_true rfl]
+  cases published : f.published <;>
+    simp only [window, updateWindow, event, Action.replacement, Action.refill, published,
+      Bool.false_eq_true, if_false, if_true, and_self, cleared, Bool.not_true, Bool.and_false]
 
 theorem recognized_reopen_preserves_frontier {cfg : Config} {h : History n} (run : Reachable cfg h)
     {i : Fin n} {t : Nat} {valid : Bool} {marker : Option V0.Bytes}

@@ -211,7 +211,7 @@ def Action.refill : Action n → Option (Key × Fin n × Nat)
   | _ => none
 
 def discard (x : Action n) (i : Fin n) (k : Key) : Bool :=
-  ((x.disabled.map Prod.fst) == some i) ||
+  decide (x.disabled.map Prod.fst = some i) ||
     (match x with | .evict key peer => decide (key = k ∧ peer = i) | _ => false)
 
 def updateWindow (x : Action n) (i : Fin n) (k : Key) (w : ReservationWindow) :
