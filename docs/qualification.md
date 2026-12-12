@@ -38,4 +38,73 @@ Hot reads had no apply phase and at most one Put from work overlapping the snaps
 
 The mixed workload issues 48 mutations. Before each apply dispatch the coordinator waited for one serialized, durable reservation Put, in addition to the entry Puts at the replicas. The baseline observed about four Puts per mutation in the interval, consistent with one reservation plus installation by all three replicas, including any background catch-up. Together with the short Get timings and no observed cache miss or mixed-profile checkpoint, this identifies durable publication as the expensive path and the per-mutation reservation publication as work the Store can safely amortize. The histograms do not identify how much of any individual apply or Put overlaps, or how much elapsed time will be saved.
 
-The candidate is the [bounded durable interval](v0.md#durable-local-state), not an asynchronous entry commit, changed quorum, or lighter fixture. Compare the same binaries' workloads in alternating baseline/after order, and look for fewer mixed-profile Tarp Puts and lower mixed-profile SDK mutation latency across repeated pairs without introducing errors in healthy profiles. Check the other profiles and empirical variation separately.
+## Matched comparison
+
+The [bounded durable reservation window](v0.md#durable-local-state) amortizes the coordinator's reservation Put. Entry Put and durable acknowledgment requirements, quorum rules, and background repair are unchanged. The baseline and window builds used the same benchmark source, settings, Go and Tarp versions, and host and filesystem as the diagnosis above. Four sequential pairs ran all five profiles with 120 attempts each, using a new process and fixture for each run and alternating which build ran first.
+
+| Pair (first build) | Mixed Tarp Puts | Mean SDK mutation (ms) | Attempts/s | p99 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 (baseline) | 193 -> 151 | 57.90 -> 43.49 | 39.56 -> 52.21 | 77.45 -> 71.55 |
+| 2 (window) | 193 -> 149 | 62.38 -> 42.89 | 36.43 -> 52.13 | 74.52 -> 67.40 |
+| 3 (baseline) | 192 -> 150 | 62.18 -> 43.07 | 36.99 -> 52.17 | 78.44 -> 64.02 |
+| 4 (window) | 193 -> 149 | 55.33 -> 45.05 | 42.12 -> 50.05 | 71.36 -> 75.15 |
+
+Values are baseline -> window. The mixed workload issued 48 mutations in every run. The median paired change was **22.3% fewer observed Tarp Puts** (21.8-22.8%), **27.8% lower mean SDK mutation latency** (18.6-31.2%), and **36.5% more attempts/s** (18.8-43.1%). Mean Tarp Put duration rose from 29.00-32.30 ms to 33.84-35.24 ms: the measured win is doing fewer writes, not making individual writes faster. Mixed p99 fell in three pairs but rose 5.3% in the fourth. At 120 attempts, p99 is the second-slowest call, including failures where applicable.
+
+### Phase and storage observations
+
+| Profile | Mean query (ms) | Tarp Puts | Tarp scans | LRU hits |
+| --- | ---: | ---: | ---: | ---: |
+| Hot | 0.338-0.385 -> 0.336-0.384 | 1 -> 0-1 | 12-14 -> 12-13 | 406-423 -> 403-415 |
+| Mixed | 1.356-1.947 -> 1.516-1.706 | 192-193 -> 149-151 | 186-198 -> 143-162 | 1183-1234 -> 1034-1112 |
+| Isolation and recovery | 0.408-0.488 -> 0.445-0.594 | 4-5 -> 5 | 31-43 -> 29-50 | 408-446 -> 396-476 |
+| Ordinary compaction | 0.298-0.393 -> 0.314-0.411 | 1 -> 0-1 | 14-15 -> 14-15 | 414-424 -> 416-423 |
+| Key-ordered compaction | 0.254-0.379 -> 0.262-0.357 | 0-1 -> 0-1 | 13-26 -> 12-15 | 405-458 -> 412-423 |
+
+Ranges are across the four runs per build. Each run saw 120 queries, plus one for the untimed recovery probe in that profile. There were 48 mixed applies (means 35.25-39.59 -> 36.97-38.70 ms), one recovery probe apply (23.98-26.34 -> 24.15-26.16 ms), and none in the other profiles. Mixed mean Tarp Get and Scan times were 4.04-8.77 -> 4.63-5.24 us and 603-1241 -> 111-941 us, respectively. No LRU misses or automatic unlinked bytes were observed. Ordinary compaction completed one explicit checkpoint per run (56.30-68.10 -> 55.98-62.55 ms), as did key-ordered compaction (56.80-157.83 -> 53.93-63.57 ms). No other profile observed an explicit checkpoint.
+
+The lower mixed scan and cache-hit counts are consistent with fewer opportunities for background work in a shorter interval, not a faster cache or a changed repair policy. The signals include background work and can overlap; their durations are not an additive breakdown of client latency.
+
+### Control profiles and variation
+
+| Profile | Attempts/s | p99 (ms) |
+| --- | ---: | ---: |
+| Hot | 1015-1332 -> 1150-1246 | 4.19-14.04 -> 7.55-9.37 |
+| Isolation and recovery | 926.8-1064 -> 845.1-999.1 | 4.89-8.94 -> 7.04-9.79 |
+| Ordinary compaction | 1237-1459 -> 1065-1360 | 6.84-7.36 -> 5.90-9.59 |
+| Key-ordered compaction | 1086-1797 -> 1247-1807 | 3.27-15.62 -> 3.44-8.61 |
+
+All healthy profiles had zero errors. Every recovery run repaired its probe and had the same 13 expected errors out of 120 attempts. In the five-profile runs, recovery-profile throughput was 4.4-13.6% lower in all four pairs, and the untimed probe took 133.9-259.2 -> 94.08-321.7 ms to reach the reconnected replica. Six additional alternating pairs ran recovery alone to see whether this slowdown repeated without the preceding profiles: paired attempts/s changed by -9.5% to +18.1% (median +4.0%), all probes repaired, and the error count stayed at 13. Standalone probe recovery times also varied (91.85-278.6 -> 80.85-264.3 ms). The slowdown did not repeat consistently in isolation; these results do not establish its cause or a recovery speedup.
+
+These are observed ranges, not confidence intervals. The measured gain applies to a single hot key with 40% mutations in this loopback fixture. Window reuse, eviction, storage and scheduling can change the result. This does not qualify general tail latency, multi-host throughput, or production storage behavior.
+
+### Reproduce the pairs
+
+Run from the repository root on one host, using the same Go version and a `TMPDIR` on the same filesystem for both builds. Build both before timing, run the binaries sequentially, and retain the separate logs:
+
+```sh
+set -eu
+out=$(mktemp -d)
+git worktree add --detach "$out/baseline" b85daf28f90aceb65b4da86b7cd71197e40b2587
+git worktree add --detach "$out/window" 0ac0740f5d4f0b6ed66221563615003676dee000
+export GOMAXPROCS=8
+for build in baseline window; do
+  (cd "$out/$build" && go test -c -o "$out/$build.test" ./store)
+done
+for pair in 1 2 3 4; do
+  if [ "$((pair % 2))" -eq 1 ]; then
+    set -- baseline window
+  else
+    set -- window baseline
+  fi
+  for build do
+    "$out/$build.test" -test.run='^$' -test.bench='^BenchmarkThreeStore$' \
+      -test.benchtime=120x -test.count=1 >"$out/pair-$pair-$build.txt"
+  done
+done
+git worktree remove "$out/baseline"
+git worktree remove "$out/window"
+printf 'Logs and binaries: %s\n' "$out"
+```
+
+For the recovery-only comparison, use `-test.bench='^BenchmarkThreeStore$/^failure-recovery$'`, six pairs, and a separate log prefix. For each matched metric, compute `(window / baseline - 1) * 100` within each pair before summarizing the changes.
