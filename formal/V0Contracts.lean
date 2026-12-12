@@ -463,7 +463,13 @@ def countedSlots (n : Nat) (valid : Nat → Bool) : List Nat :=
 
 theorem counted_slots_are_distinct (n : Nat) (valid : Nat → Bool) :
     (countedSlots n valid).Nodup ∧ ∀ i, i ∈ countedSlots n valid ↔ i < n ∧ valid i = true := by
-  exact ⟨List.filter_sublist.nodup List.nodup_range, fun i => by simp [countedSlots]⟩
+  have unique : (List.range n).Nodup := by
+    induction n with
+    | zero => simp
+    | succ k ih =>
+      rw [List.range_succ, List.nodup_append]
+      exact ⟨ih, by simp, by simp [List.mem_range]; omega⟩
+  exact ⟨List.filter_sublist.nodup unique, fun i => by simp [countedSlots]⟩
 
 inductive MutationDetail where
   | unrelated | rejected | unknown | malformed
