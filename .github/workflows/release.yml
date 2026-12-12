@@ -1,0 +1,78 @@
+name: v0 release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v0.*.*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+      - name: Smoke-test Go module packages
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0' }}
+        run: bash scripts/smoke-packages.sh "$VERSION"
+      - name: Set up pinned Buf
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
+            https://github.com/bufbuild/buf/releases/download/v1.72.0/buf-Linux-x86_64 \
+            -o "$RUNNER_TEMP/buf"
+          printf '%s  %s\n' '8720830e26a733da55bb89bcd3cb44849c0965fc0c44fb5d691cccdc64dca5af' \
+            "$RUNNER_TEMP/buf" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/buf"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Verify generated contracts and Go behavior
+        run: |
+          scripts/gen-proto.sh
+          if [[ -n $(git --no-pager status --porcelain -- pb/) ]]; then
+            git --no-pager status --short -- pb/
+            exit 1
+          fi
+          go vet ./...
+          go test -race ./...
+      - name: Smoke-test the native Store image
+        run: |
+          docker build -f store/Dockerfile -t knot-store:smoke .
+          KNOT_TEST_IMAGE=knot-store:smoke go test ./store -run '^TestReleaseImage$' -count=1
+
+  lean:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    uses: ./.github/workflows/lean.yml
+
+  publish:
+    needs: [preflight, lean]
+    if: >-
+      github.repository == 'anaregdesign/knot' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish the versioned Store image
+        run: |
+          docker buildx create --driver docker-container --name knot-release
+          docker buildx build --builder knot-release --platform linux/amd64,linux/arm64 \
+            -f store/Dockerfile \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --tag "ghcr.io/anaregdesign/knot-store:$GITHUB_REF_NAME" --push .
