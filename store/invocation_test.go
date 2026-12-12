@@ -197,21 +197,36 @@ func TestMutationDeadlineCanPrecedeDispatch(t *testing.T) {
 		})
 	})
 	client := testClient(t, s.identity, s.endpoints...)
+	key := core.Key{Space: "delayed", Bytes: []byte{0xff}}
+	rejected := historyOperation{start: 1, end: 2, value: registerValue{"rejected", true}}
+	s.faults.isolated.Store(3)
+	var failure *sdk.MutationError
+	err := s.clients[2].Put(ctx, key.Space, key.Bytes, []byte(rejected.value.bytes))
+	if !errors.As(err, &failure) || failure.Unknown {
+		t.Fatalf("isolated Put was not explicitly rejected: %v", err)
+	}
+	history := recordMutation(t, nil, rejected, err)
+	s.faults.isolated.Store(0)
+	if _, present, err := s.clients[0].Read(ctx, key.Space, key.Bytes); err != nil || present {
+		t.Fatalf("rejected Put was not followed by absence: present=%t, err=%v", present, err)
+	}
+	history = append(history, historyOperation{start: 3, end: 4, read: true})
+	before := s.faults.putCalls.Load()
+	unknown := historyOperation{start: 5, end: 6, value: registerValue{"late", true}}
 	callCtx, stopCall := context.WithTimeout(ctx, time.Second)
 	defer stopCall()
-	key := core.Key{Space: "delayed", Bytes: []byte{0xff}}
 	outcome := make(chan error, 1)
-	go func() { outcome <- client.Put(callCtx, key.Space, key.Bytes, []byte("late")) }()
+	go func() { outcome <- client.Put(callCtx, key.Space, key.Bytes, []byte(unknown.value.bytes)) }()
 	select {
 	case <-entered:
 	case <-callCtx.Done():
 		t.Fatal("Put did not reach the fixture before its deadline")
 	}
-	err := <-outcome
-	var failure *sdk.MutationError
+	err = <-outcome
 	if !errors.As(err, &failure) || !failure.Unknown || connect.CodeOf(err) != connect.CodeDeadlineExceeded {
 		t.Fatalf("attempted Put did not return unknown at deadline: %v", err)
 	}
+	history = recordMutation(t, history, unknown, err)
 	for _, n := range s.nodes {
 		if state, err := n.db.Sample(ctx, key); err != nil || state.Tag != 0 {
 			t.Fatalf("delayed Put was dispatched early: %+v, %v", state, err)
@@ -226,10 +241,17 @@ func TestMutationDeadlineCanPrecedeDispatch(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("delayed dispatch did not finish")
 	}
-	if got, present, err := s.clients[1].Read(ctx, key.Space, key.Bytes); err != nil || !present || string(got) != "late" {
+	got, present, err := s.clients[1].Read(ctx, key.Space, key.Bytes)
+	if err != nil || !present || string(got) != unknown.value.bytes {
 		t.Fatalf("later read did not see the unknown mutation: %q, %t, %v", got, present, err)
 	}
-	if calls := s.faults.putCalls.Load(); calls != 1 {
+	history = append(history, historyOperation{start: 7, end: 8, read: true, value: registerValue{string(got), present}})
+	if len(history) != 3 || history[1].end != 0 || !hasLegalOrder(history) ||
+		hasLegalOrder([]historyOperation{history[0], history[2]}) ||
+		hasLegalOrder(append([]historyOperation{rejected}, history...)) {
+		t.Fatalf("wrong history treatment of rejection or pending publication: %+v", history)
+	}
+	if calls := s.faults.putCalls.Load() - before; calls != 1 {
 		t.Fatalf("one attempted Put yielded %d transport calls", calls)
 	}
 }

@@ -156,6 +156,7 @@ type testFaults struct {
 	isolated      atomic.Int32 // One plus the isolated replica ID; zero leaves all links open.
 	loseApply     atomic.Bool
 	duplicate     atomic.Bool
+	replayedApply atomic.Int64
 	putCalls      atomic.Int64
 	blockedRepair atomic.Int64
 }
@@ -202,6 +203,7 @@ func (f *testFaults) wrap(next http.Handler, target int) http.Handler {
 			case <-timer.C:
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
+			f.replayedApply.Add(1)
 		}
 		next.ServeHTTP(w, r)
 	})
