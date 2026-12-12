@@ -27,6 +27,8 @@ Tarp is the source of truth for each replica's local durable state. Use Tarp's L
 
 Tarp owns local persistence, caching, and physical compaction. Knot owns Keyspace isolation, replicated ordering and acknowledgments, the metadata for ordered deletions, and decisions about when that metadata can be discarded. Knot schedules explicit compaction, including key-ordered compaction, in the background when CPU and I/O headroom permit. Foreground operations take priority. Tarp's automatic incremental maintenance is separate from this scheduling. Neither path may lose the state needed to reject stale mutations.
 
+The [v0 storage layout](v0.md#durable-local-state) stores each tag and state atomically in one Tarp value, using distinct key classes for entries, writer reservations, and startup metadata. A recognized replica reopens its existing database with full validation and requires an exact local configuration marker. Initialize only by explicit bootstrap into a new directory; never treat missing, corrupt, uncertain, or foreign storage as initial absence.
+
 ## API, identity, and configuration
 
 Implement Knot in Go with the standard library and Tarp, ConnectRPC, Protocol Buffers, and Prometheus as the direct product dependency set. Buf and Lean are development tools. The [feasibility construction](feasibility.md) explains how the selected APIs compose under stated assumptions; it does not claim each dependency is indispensable, that there are no transitive dependencies, or that a Go implementation has been verified.

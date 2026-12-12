@@ -68,4 +68,84 @@ theorem rejected_means_not_dispatched (dispatched : Bool)
 
 theorem lost_reply_is_unknown : clientFailure none = .unknown := rfl
 
+section Storage
+
+def encodeRecordKey (cls : UInt8) (k : Key) : Bytes :=
+  cls :: UInt8.ofNat k.space.length :: (k.space ++ k.key)
+
+def decodeRecordKey : Bytes → Option (UInt8 × Key)
+  | cls :: size :: rest => some (cls, ⟨rest.take size.toNat, rest.drop size.toNat⟩)
+  | _ => none
+
+theorem storage_key_roundtrip (cls : UInt8) (k : Key) (bounds : k.withinBounds) :
+    decodeRecordKey (encodeRecordKey cls k) = some (cls, k) := by
+  have len : k.space.length < 256 := Nat.lt_succ_of_le bounds.2.1
+  cases k
+  simp [encodeRecordKey, decodeRecordKey, Nat.mod_eq_of_lt len]
+
+theorem admitted_record_fits (k : Key) (v : Bytes) (bounds : k.withinBounds)
+    (value : v.length ≤ valueLimit) :
+    64 + 2 + k.space.length + k.key.length + 9 + v.length ≤ messageLimit := by
+  have space := bounds.2.1
+  have key := bounds.2.2
+  simp only [keyspaceLimit] at space
+  simp only [keyLimit] at key
+  simp only [valueLimit] at value
+  simp only [messageLimit]
+  omega
+
+def boundedTag (writer : Fin n) (observed reserved : Nat) : Option Nat :=
+  let r := max (observed / n) reserved
+  if r < (tagLimit - (writer.val + 1)) / n then some (orderTag writer (r + 1)) else none
+
+theorem bounded_tag_is_fresh (writer : Fin n) (observed reserved tag : Nat)
+    (memberFits : writer.val + 1 ≤ tagLimit) (admitted : boundedTag writer observed reserved = some tag) :
+    observed < tag ∧ tag ≤ tagLimit ∧ reserved < nextRound n observed reserved := by
+  dsimp [boundedTag] at admitted
+  split at admitted
+  next room =>
+    have lt := nextRound_larger writer observed reserved
+    cases admitted
+    refine ⟨lt.2, ?_, lt.1⟩
+    have le : (max (observed / n) reserved + 1) * n ≤ tagLimit - (writer.val + 1) :=
+      (Nat.le_div_iff_mul_le (Nat.zero_lt_of_lt writer.isLt)).mp (Nat.succ_le_of_lt room)
+    unfold orderTag
+    omega
+  next => contradiction
+
+theorem exhausted_round_rejected (writer : Fin n) (observed reserved : Nat)
+    (noRoom : (tagLimit - (writer.val + 1)) / n ≤ max (observed / n) reserved) :
+    boundedTag writer observed reserved = none := by
+  simp [boundedTag, Nat.not_lt_of_ge noRoom]
+
+inductive Publication where
+  | durable
+  | notApplied
+  | uncertain
+
+def applyReceipt (old incoming : Entry) : Publication → Option Nat
+  | .durable => some (install old incoming).tag
+  | _ => none
+
+theorem durable_ack_has_floor (old incoming : Entry) (pub : Publication) (tag : Nat)
+    (ack : applyReceipt old incoming pub = some tag) : incoming.tag ≤ tag := by
+  cases pub
+  · cases ack
+    exact (install_at_least old incoming).2
+  · contradiction
+  · contradiction
+
+theorem ambiguous_publication_has_no_ack (old incoming : Entry) :
+    applyReceipt old incoming .uncertain = none := rfl
+
+def reopenAllowed (validated : Bool) (stored : Option Bytes) (expected : Bytes) : Bool :=
+  validated && decide (stored = some expected)
+
+theorem reopen_checks_marker (validated : Bool) (stored : Option Bytes) (expected : Bytes)
+    (opened : reopenAllowed validated stored expected = true) :
+    validated = true ∧ stored = some expected := by
+  simpa [reopenAllowed] using opened
+
+end Storage
+
 end Knot.V0
