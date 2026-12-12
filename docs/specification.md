@@ -27,7 +27,7 @@ Tarp is the source of truth for each replica's local durable state. Use Tarp's L
 
 Tarp owns local persistence, caching, and physical compaction. Knot owns Keyspace isolation, replicated ordering and acknowledgments, the metadata for ordered deletions, and decisions about when that metadata can be discarded. Knot schedules explicit compaction, including key-ordered compaction, in the background when CPU and I/O headroom permit. Foreground operations take priority. Tarp's automatic incremental maintenance is separate from this scheduling. Neither path may lose the state needed to reject stale mutations.
 
-The [v0 storage layout](v0.md#durable-local-state) stores each tag and state atomically in one Tarp value, using distinct key classes for entries, writer reservations, and startup metadata. A recognized replica reopens its existing database with full validation and requires an exact local configuration marker. Initialize only by explicit bootstrap into a new directory; never treat missing, corrupt, uncertain, or foreign storage as initial absence.
+The [v0 storage layout](v0.md#durable-local-state) stores each tag and state atomically in one Tarp value, using distinct key classes for entries, writer reservations, and startup metadata. A recognized replica reopens its existing database with full validation and requires an exact local configuration marker. Initialize only by explicit bootstrap into a new directory and durably publish its parent directory entry before serving; never treat missing, corrupt, uncertain, or foreign storage as initial absence.
 
 The [v0 maintenance worker](v0.md#repair-and-maintenance) scans bounded pages of live entries independently of foreground requests and offers each original tagged entry to every peer on repeated sweeps. Per-peer backoff leaves later probe opportunities. Optional explicit compaction is admitted only after a foreground idle interval and a free-space check, and requests cancellation when foreground work arrives.
 
@@ -46,6 +46,8 @@ The [v0 transport contract](v0.md#authenticated-quorums) binds an ordered peer e
 ## Observability and benchmarks
 
 Expose Prometheus metrics that distinguish replica wait, Tarp processing time, LRU hit rate, and maintenance load. Benchmark read-heavy traffic with hot keys, mixed writes and deletes, replica failure and recovery, and traffic during ordinary and key-ordered compaction. Measure throughput, p99 latency, and failure rate. Record the workload, deployment, settings, and failure or maintenance schedule so measurements are reproducible. Identify the bottleneck, improve it, and repeat under the same conditions. Numeric performance targets are not yet specified.
+
+The [v0 qualification procedure](v0.md#implementation-qualification) checks accepted per-key histories and durable state independently of Lean. `/metrics` uses the same mTLS listener and requires the public client role.
 
 ## Development and releases
 

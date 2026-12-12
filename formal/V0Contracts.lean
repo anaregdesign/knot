@@ -267,4 +267,49 @@ theorem maintenance_respects_headroom (active idle needed free reserve live : Na
 
 end Maintenance
 
+section Qualification
+
+inductive HistoryStep where
+  | write (value : Option Bytes)
+  | read (result : Option Bytes)
+
+def checkSequence (value : Option Bytes) : List HistoryStep → Bool
+  | [] => true
+  | .write next :: rest => checkSequence next rest
+  | .read got :: rest => decide (got = value) && checkSequence value rest
+
+inductive LegalSequence : Option Bytes → List HistoryStep → Prop where
+  | empty : LegalSequence value []
+  | write : LegalSequence next rest → LegalSequence value (.write next :: rest)
+  | read : LegalSequence value rest → LegalSequence value (.read value :: rest)
+
+theorem sequence_checker_sound (value : Option Bytes) (steps : List HistoryStep)
+    (accepted : checkSequence value steps = true) : LegalSequence value steps := by
+  induction steps generalizing value with
+  | nil => exact .empty
+  | cons step rest ih =>
+    cases step with
+    | write next => exact .write (ih next accepted)
+    | read got =>
+      simp only [checkSequence, Bool.and_eq_true, decide_eq_true_eq] at accepted
+      obtain ⟨same, accepted⟩ := accepted
+      subst got
+      exact .read (ih value accepted)
+
+def p99Index (samples : Nat) : Nat := samples - samples / 100 - 1
+
+theorem p99_index_in_range (samples : Nat) (nonempty : 0 < samples) :
+    p99Index samples < samples := by
+  unfold p99Index
+  omega
+
+def bootstrapReady (parentSynced markerDurable : Bool) : Bool := parentSynced && markerDurable
+
+theorem bootstrap_requires_publication (parentSynced markerDurable : Bool)
+    (ready : bootstrapReady parentSynced markerDurable = true) :
+    parentSynced = true ∧ markerDurable = true := by
+  simpa [bootstrapReady] using ready
+
+end Qualification
+
 end Knot.V0
