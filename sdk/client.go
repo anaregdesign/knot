@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/knot/internal/contract"
-	"github.com/anaregdesign/knot/internal/transport"
+	"github.com/anaregdesign/knot/pb/contract"
 	knotv1 "github.com/anaregdesign/knot/pb/knot/v1"
 	"github.com/anaregdesign/knot/pb/knot/v1/knotv1connect"
+	"github.com/anaregdesign/knot/pb/transport"
 )
 
 type Client struct {
