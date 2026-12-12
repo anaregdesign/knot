@@ -68,6 +68,63 @@ theorem rejected_means_not_dispatched (dispatched : Bool)
 
 theorem lost_reply_is_unknown : clientFailure none = .unknown := rfl
 
+section SchemaLayout
+
+abbrev SchemaPath := List String
+
+structure SchemaSource where
+  name : SchemaPath
+  imports : List SchemaPath
+  source : Bytes
+
+def underRoot (root : SchemaPath) (src : SchemaSource) : SchemaSource :=
+  { src with name := root ++ src.name }
+
+def relativeName : SchemaPath → SchemaPath → Option SchemaPath
+  | [], name => some name
+  | _ :: _, [] => none
+  | dir :: root, first :: name =>
+    if dir = first then relativeName root name else none
+
+theorem relative_name_of_placed_source (root name : SchemaPath) :
+    relativeName root (root ++ name) = some name := by
+  induction root with
+  | nil => rfl
+  | cons dir rest ih => simpa [relativeName] using ih
+
+def compilerInputs (root : SchemaPath) : List SchemaSource → Option (List SchemaSource)
+  | [] => some []
+  | src :: rest => do
+    let name ← relativeName root src.name
+    let files ← compilerInputs root rest
+    pure ({ src with name } :: files)
+
+theorem compiler_inputs_from_module (root : SchemaPath) (files : List SchemaSource) :
+    compilerInputs root (files.map (underRoot root)) = some files := by
+  induction files with
+  | nil => rfl
+  | cons src rest ih =>
+    cases src
+    simp [compilerInputs, underRoot, relative_name_of_placed_source, ih]
+
+theorem relocated_schema_inputs (files : List SchemaSource) :
+    compilerInputs ["pb"] (files.map (underRoot ["pb"])) =
+      compilerInputs ["pb", "proto"] (files.map (underRoot ["pb", "proto"])) := by
+  rw [compiler_inputs_from_module, compiler_inputs_from_module]
+
+theorem relocated_descriptor_input (files : List SchemaSource) (compile : List SchemaSource → α) :
+    (compilerInputs ["pb"] (files.map (underRoot ["pb"]))).map compile =
+      (compilerInputs ["pb", "proto"] (files.map (underRoot ["pb", "proto"]))).map compile :=
+  congrArg (Option.map compile) (relocated_schema_inputs files)
+
+def generatedLocation (workspace out sourceRelativeFile : SchemaPath) : SchemaPath :=
+  workspace ++ out ++ sourceRelativeFile
+
+theorem relocated_generated_location (generatedFile : SchemaPath) :
+    generatedLocation [] ["pb"] generatedFile = generatedLocation ["pb"] [] generatedFile := rfl
+
+end SchemaLayout
+
 section Storage
 
 def encodeRecordKey (cls : UInt8) (k : Key) : Bytes :=

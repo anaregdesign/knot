@@ -57,14 +57,16 @@ The [v0 qualification procedure](v0.md#implementation-qualification) checks acce
 
 | Path | Planned responsibility |
 | --- | --- |
-| `pb/` | Protobuf definitions and generated Go and ConnectRPC code |
+| `pb/` | Buf configuration, handwritten schemas in `pb/proto/`, and generated Go and ConnectRPC code in `pb/knot/` |
 | `sdk/` | Go client using `pb` |
 | `store/` | KVS implementation |
 | `docs/` | Specification, design, and operations documentation |
 | `formal/` | Lean model and pinned toolchain |
 | `benchmarks/` | Reproducible benchmarks |
 
-Apply the [per-slice implementation gate](development.md#per-slice-implementation-gate) before any product code, including the first `.proto` definitions. Define the RPC interfaces and contract-level domain model under `pb/` before writing their Go consumers. These definitions are the source of truth for the interface and model; this specification and the Lean model supply the behavioral and consistency requirements. Follow the [official Buf CLI guide](https://buf.build/docs/cli/): use `buf format`, `buf lint`, and `buf build` to format, lint, and build schemas, and `buf generate` to generate Go and ConnectRPC code. Use the same definitions in the SDK, Store, and contract tests. Change the `.proto` files first when changing the contract; never edit generated code by hand.
+Apply the [per-slice implementation gate](development.md#per-slice-implementation-gate) before any product code, including the first `.proto` definitions. Define the RPC interfaces and contract-level domain model under `pb/proto/` before writing their Go consumers. These definitions are the source of truth for the interface and model; this specification and the Lean model supply the behavioral and consistency requirements. Follow the [official Buf CLI guide](https://buf.build/docs/cli/): use `buf format`, `buf lint`, and `buf build` to format, lint, and build schemas, and `buf generate` to generate Go and ConnectRPC code. Use the same definitions in the SDK, Store, and contract tests. Change the `.proto` files first when changing the contract; never edit generated code by hand.
+
+The [Protobuf layout](../pb/README.md) separates source files from generated packages without changing module-relative descriptor names, imports, or the root Go module and tag coordinates. Run Buf from `pb/` with `proto` as the module root and source-relative output back into `pb/`. Reject a layout-only migration if the pinned Buf descriptor set or generated bindings change.
 
 Version-control the Buf configuration, pin the Buf CLI and generation plugin versions, and commit `buf.lock` when Buf manages external schema dependencies. The development workflow does not require the Buf Schema Registry.
 
