@@ -20,7 +20,7 @@ const (
 
 type benchMetrics [3]map[string]float64
 
-func snapshotBenchMetrics(b *testing.B, stores *testStores) benchMetrics {
+func snapshotBenchMetrics(b testing.TB, stores *testStores) benchMetrics {
 	b.Helper()
 	var snapshot benchMetrics
 	for i, n := range stores.nodes {
@@ -60,6 +60,14 @@ func snapshotBenchMetrics(b *testing.B, stores *testStores) benchMetrics {
 
 func reportBenchMetrics(b *testing.B, before, after benchMetrics, compacted bool) {
 	b.Helper()
+	ordinary, keyOrder := benchMetricDeltas(b, before, after, b.ReportMetric)
+	if compacted && ordinary+keyOrder != 1 || !compacted && ordinary+keyOrder != 0 {
+		b.Fatalf("checkpoint observations disagree with the fixture: ordinary=%g, key-order=%g", ordinary, keyOrder)
+	}
+}
+
+func benchMetricDeltas(b testing.TB, before, after benchMetrics, report func(float64, string)) (float64, float64) {
+	b.Helper()
 	delta := func(series string) float64 {
 		b.Helper()
 		var sum float64
@@ -76,9 +84,9 @@ func reportBenchMetrics(b *testing.B, before, after benchMetrics, compacted bool
 		b.Helper()
 		count := delta(name + "_count" + labels)
 		seconds := delta(name + "_sum" + labels)
-		b.ReportMetric(count, unit+"-n")
+		report(count, unit+"-n")
 		if count > 0 {
-			b.ReportMetric(seconds*1e6/count, unit+"-us")
+			report(seconds*1e6/count, unit+"-us")
 		}
 		return count
 	}
@@ -89,12 +97,10 @@ func reportBenchMetrics(b *testing.B, before, after benchMetrics, compacted bool
 		histogram("tarp-"+op, tarpCall, `{operation="`+op+`"}`)
 	}
 	hits, misses := delta(cacheHits), delta(cacheMiss)
-	b.ReportMetric(hits, "lru-hit-n")
-	b.ReportMetric(misses, "lru-miss-n")
-	b.ReportMetric(delta(unlinked), "auto-unlinked-B")
+	report(hits, "lru-hit-n")
+	report(misses, "lru-miss-n")
+	report(delta(unlinked), "auto-unlinked-B")
 	ordinary := histogram("ordinary-checkpoint", checkpoint, `{mode="ordinary",outcome="success"}`)
 	keyOrder := histogram("key-order-checkpoint", checkpoint, `{mode="key-order",outcome="success"}`)
-	if compacted && ordinary+keyOrder != 1 || !compacted && ordinary+keyOrder != 0 {
-		b.Fatalf("checkpoint observations disagree with the fixture: ordinary=%g, key-order=%g", ordinary, keyOrder)
-	}
+	return ordinary, keyOrder
 }
