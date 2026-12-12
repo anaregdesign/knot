@@ -203,14 +203,28 @@ theorem discarded_window_skips_ceiling (writer : Fin n) (observed : Nat) (w next
   rw [(claim_window_cases writer observed {w with retained := false} next published claimed).1]
   simpa [ReservationWindow.floor] using (nextRound_larger writer observed w.ceiling).1
 
+def claimConfirmedWindow (writer : Fin n) (observed : Nat) (w : ReservationWindow)
+    (readCeiling : Option Nat) (published : Bool) : Option ReservationWindow :=
+  if readCeiling = some w.ceiling then claimWindow writer observed w published else none
+
+theorem confirmed_window_requires_storage (writer : Fin n) (observed : Nat) (w next : ReservationWindow)
+    (readCeiling : Option Nat) (published : Bool)
+    (claimed : claimConfirmedWindow writer observed w readCeiling published = some next) :
+    readCeiling = some w.ceiling ∧ claimWindow writer observed w published = some next := by
+  unfold claimConfirmedWindow at claimed
+  split at claimed
+  · exact ⟨by assumption, claimed⟩
+  · contradiction
+
 theorem reservation_window_refines (ev : Protocol.Schedule n) (t : Nat) (c : Protocol.Choice n)
-    (w next : ReservationWindow) (published : Bool)
+    (w next : ReservationWindow) (readCeiling : Option Nat) (published : Bool)
     (prior : Protocol.reservation ev c.owner t ≤ w.lastIssued) (covered : w.lastIssued ≤ w.ceiling)
-    (claimed : claimWindow c.owner c.best.tag w published = some next)
+    (claimed : claimConfirmedWindow c.owner c.best.tag w readCeiling published = some next)
     (round : c.round = next.lastIssued) (selected : ev t = .select c)
     (write : c.request.kind = .write) :
     Protocol.validReservation ev tagLimit t c ∧ Protocol.reservation ev c.owner (t + 1) ≤ next.lastIssued := by
-  obtain ⟨chosen, fits, _⟩ := claim_window_cases c.owner c.best.tag w next published claimed
+  have sourced := (confirmed_window_requires_storage c.owner c.best.tag w next readCeiling published claimed).2
+  obtain ⟨chosen, fits, _⟩ := claim_window_cases c.owner c.best.tag w next published sourced
   have prev := Nat.le_trans prior (w.issued_le_floor covered)
   have floor_le : nextRound n c.best.tag (Protocol.reservation ev c.owner t) ≤ next.lastIssued := by
     rw [chosen]
