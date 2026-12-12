@@ -47,6 +47,8 @@ The [v0 transport contract](v0.md#authenticated-quorums) binds an ordered peer e
 
 Expose Prometheus metrics that distinguish replica wait, Tarp processing time, LRU hit rate, and maintenance load. Benchmark read-heavy traffic with hot keys, mixed writes and deletes, replica failure and recovery, and traffic during ordinary and key-ordered compaction. Measure throughput, p99 latency, and failure rate. Record the workload, deployment, settings, and failure or maintenance schedule so measurements are reproducible. Identify the bottleneck, improve it, and repeat under the same conditions. Numeric performance targets are not yet specified.
 
+Each benchmark profile also reports interval observations from the three Stores' existing Prometheus registries. Report query and apply separately, Tarp Get, Put, and Scan separately, cache hits and misses, and automatic and explicit maintenance separately. Quorum and local storage durations can overlap; neither their sum nor per-Store elapsed time summed over the cluster is client latency. Use repeated matched runs and report the observed variation before attributing a client improvement to a change.
+
 The [v0 qualification procedure](v0.md#implementation-qualification) checks accepted per-key histories and durable state independently of Lean. `/metrics` uses the same mTLS listener and requires the public client role.
 
 ## Development and releases

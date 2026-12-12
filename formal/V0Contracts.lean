@@ -310,6 +310,38 @@ theorem bootstrap_requires_publication (parentSynced markerDurable : Bool)
     parentSynced = true ∧ markerDurable = true := by
   simpa [bootstrapReady] using ready
 
+def signalValues (signal : Nat) (trace : List (Nat × Nat)) : List Nat :=
+  trace.filterMap fun sample => if sample.1 = signal then some sample.2 else none
+
+def histogramTotal (signal : Nat) (trace : List (Nat × Nat)) : Nat × Nat :=
+  let values := signalValues signal trace
+  (values.length, values.sum)
+
+def intervalTotal (before after : Nat × Nat) : Option (Nat × Nat) :=
+  if before.1 ≤ after.1 ∧ before.2 ≤ after.2 then
+    some (after.1 - before.1, after.2 - before.2)
+  else none
+
+theorem appended_histogram_delta (signal : Nat) (warmup interval : List (Nat × Nat)) :
+    intervalTotal (histogramTotal signal warmup) (histogramTotal signal (warmup ++ interval)) =
+      some (histogramTotal signal interval) := by
+  have sumAppend (xs ys : List Nat) : (xs ++ ys).sum = xs.sum + ys.sum := by
+    induction xs with
+    | nil => simp
+    | cons x xs ih => simp [ih, Nat.add_assoc]
+  simp [intervalTotal, histogramTotal, signalValues, List.filterMap_append, sumAppend]
+
+theorem other_signal_does_not_change_histogram (signal other elapsed : Nat)
+    (trace : List (Nat × Nat)) (different : other ≠ signal) :
+    histogramTotal signal ((other, elapsed) :: trace) = histogramTotal signal trace := by
+  simp [histogramTotal, signalValues, different]
+
+theorem decreasing_snapshot_rejected (before after : Nat × Nat)
+    (decrease : after.1 < before.1 ∨ after.2 < before.2) : intervalTotal before after = none := by
+  rcases decrease with fewer | smaller
+  · simp [intervalTotal, Nat.not_le_of_gt fewer]
+  · simp [intervalTotal, Nat.not_le_of_gt smaller]
+
 end Qualification
 
 section Release
