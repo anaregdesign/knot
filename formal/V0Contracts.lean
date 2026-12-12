@@ -148,4 +148,68 @@ theorem reopen_checks_marker (validated : Bool) (stored : Option Bytes) (expecte
 
 end Storage
 
+section Transport
+
+inductive Phase where
+  | query
+  | apply
+  | repair
+  deriving DecidableEq
+
+structure Receipt (n : Nat) where
+  authenticated : Fin n
+  reported : Fin n
+  coordinator : Fin n
+  nonce : Nat
+  phase : Phase
+
+def Receipt.matches (r : Receipt n) (peer sender : Fin n) (nonce : Nat) (phase : Phase) : Prop :=
+  r.authenticated = peer ∧ r.reported = peer ∧ r.coordinator = sender ∧ r.nonce = nonce ∧ r.phase = phase
+
+def checkedReceipt (r : Receipt n) (peer sender : Fin n) (nonce : Nat) (phase : Phase) : Bool :=
+  decide (r.authenticated = peer ∧ r.reported = peer ∧ r.coordinator = sender ∧
+    r.nonce = nonce ∧ r.phase = phase)
+
+theorem checked_receipt_binding (r : Receipt n) (peer sender : Fin n) (nonce : Nat) (phase : Phase)
+    (accepted : checkedReceipt r peer sender nonce phase = true) :
+    r.matches peer sender nonce phase := by
+  unfold Receipt.matches
+  exact of_decide_eq_true accepted
+
+theorem authenticated_votes_refine_query (ev : Protocol.Schedule n) (c : Protocol.Choice n)
+    (t : Nat) (peer : Fin n) (r : Receipt n) (s : Nat) (e : Entry)
+    (vote : c.votes peer = some (s, e))
+    (checked : checkedReceipt r peer c.owner c.start .query = true)
+    (time : c.start < s ∧ s < t)
+    (snapshot : ev s = .sample r.nonce r.authenticated e) :
+    Protocol.validVote ev c t peer := by
+  obtain ⟨authenticated, _, _, token, _⟩ := checked_receipt_binding r peer c.owner c.start .query checked
+  simp [Protocol.validVote, vote, time, snapshot, authenticated, token, Protocol.isSample]
+
+theorem authenticated_receipts_refine_apply (ev : Protocol.Schedule n) (e : Entry)
+    (votes : Protocol.Votes n Nat) (t selected : Nat) (peer sender : Fin n)
+    (r : Receipt n) (s : Nat) (vote : votes peer = some s)
+    (checked : checkedReceipt r peer sender selected .apply = true)
+    (time : selected < s ∧ s < t)
+    (publication : ev s = .apply r.nonce r.authenticated e) :
+    Protocol.validReceipt ev selected e votes t peer := by
+  obtain ⟨authenticated, _, _, token, _⟩ := checked_receipt_binding r peer sender selected .apply checked
+  simp [Protocol.validReceipt, vote, time, publication, authenticated, token, Protocol.isApply]
+
+def threshold (n : Nat) : Nat := n / 2 + 1
+
+theorem v0_threshold_is_majority (n votes : Nat) (enough : threshold n ≤ votes) :
+    n < 2 * votes := by
+  unfold threshold at enough
+  omega
+
+def retryable (kind : Kind) (unavailable : Bool) : Bool :=
+  match kind with
+  | .write => false
+  | .read => unavailable
+
+theorem mutations_never_retry (unavailable : Bool) : retryable .write unavailable = false := rfl
+
+end Transport
+
 end Knot.V0
