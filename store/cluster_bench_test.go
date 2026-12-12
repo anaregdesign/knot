@@ -14,6 +14,7 @@ import (
 func BenchmarkThreeStore(b *testing.B) {
 	for _, profile := range []string{"hot", "mixed", "failure-recovery", "compact", "key-order"} {
 		b.Run(profile, func(b *testing.B) {
+			b.StopTimer()
 			s := startTestStores(b)
 			ctx, cancel := context.WithTimeout(b.Context(), 2*time.Minute)
 			defer cancel()
@@ -26,10 +27,14 @@ func BenchmarkThreeStore(b *testing.B) {
 			hot := []byte("key-00")
 			samples := make([]time.Duration, 0, b.N)
 			failures := 0
+			mutations := 0
+			mutationTime := time.Duration(0)
 			recovery := time.Duration(0)
 			catchUp := core.Key{Space: "bench", Bytes: []byte("catch-up")}
 			var compactDone chan error
+			before := snapshotBenchMetrics(b, s)
 			b.ResetTimer()
+			b.StartTimer()
 			for i := range b.N {
 				if i == b.N/3 {
 					switch profile {
@@ -47,8 +52,12 @@ func BenchmarkThreeStore(b *testing.B) {
 						launched := make(chan struct{})
 						go func() {
 							n := s.nodes[0]
+							mode := "ordinary"
+							if profile == "key-order" {
+								mode = profile
+							}
 							close(launched)
-							ran, err := n.db.TryCompact(ctx, n.config.DB, profile == "key-order", 0)
+							ran, err := n.tryCompact(ctx, mode, 0)
 							if err == nil && !ran {
 								err = fmt.Errorf("checkpoint requires additional free space")
 							}
@@ -79,7 +88,12 @@ func BenchmarkThreeStore(b *testing.B) {
 				default:
 					_, _, err = client.Read(ctx, "bench", hot)
 				}
-				samples = append(samples, time.Since(started))
+				elapsed := time.Since(started)
+				samples = append(samples, elapsed)
+				if profile == "mixed" && i%10 < 4 {
+					mutations++
+					mutationTime += elapsed
+				}
 				if err != nil {
 					failures++
 					if profile != "failure-recovery" {
@@ -94,11 +108,15 @@ func BenchmarkThreeStore(b *testing.B) {
 				}
 				b.ReportMetric(1, "checkpoints")
 			}
+			reportBenchMetrics(b, before, snapshotBenchMetrics(b, s), compactDone != nil)
 			slices.Sort(samples)
 			index := len(samples) - len(samples)/100 - 1
 			b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "ops/s")
 			b.ReportMetric(float64(samples[index])/float64(time.Microsecond), "p99-us")
 			b.ReportMetric(100*float64(failures)/float64(b.N), "error-%")
+			if mutations > 0 {
+				b.ReportMetric(float64(mutationTime)/float64(mutations)/float64(time.Microsecond), "mutation-us")
+			}
 			if recovery > 0 {
 				b.ReportMetric(float64(recovery)/float64(time.Millisecond), "recovery-ms")
 			}
