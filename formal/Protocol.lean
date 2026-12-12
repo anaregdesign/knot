@@ -146,6 +146,7 @@ inductive Event (n : Nat) where
   | select (choice : Choice n)
   | apply (selected : Nat) (peer : Fin n) (entry : Entry)
   | repairSend (source target : Fin n) (entry : Entry)
+  | repairCapture (source : Fin n) (entry : Entry)
   | repairApply (sent : Nat) (peer : Fin n) (entry : Entry)
   | succeed (selected : Nat) (certificate : Certificate n)
   | timeout (start : Nat)
@@ -234,6 +235,7 @@ def carries (event : Event n) (entry : Entry) : Bool :=
 def isSent (event : Event n) (target : Fin n) (entry : Entry) : Bool :=
   match event with
   | .repairSend _ i e => decide (i = target ∧ e = entry)
+  | .repairCapture source e => decide (source ≠ target ∧ e = entry)
   | _ => false
 
 def validVote (ev : Schedule n) (c : Choice n) (t : Nat) (i : Fin n) : Prop :=
@@ -268,7 +270,8 @@ def ValidAt (ev : Schedule n) (limit t : Nat) : Prop :=
         hasMajority c.votes ∧ (∀ i, validVote ev c t i) ∧ validReservation ev limit t c
   | .apply atSelection peer e =>
       atSelection < t ∧ carries (ev atSelection) e = true ∧ online ev peer t = true
-  | .repairSend source _ e => online ev source t = true ∧ durable ev source t = e
+  | .repairSend source _ e | .repairCapture source e =>
+      online ev source t = true ∧ durable ev source t = e
   | .repairApply sent peer e => sent < t ∧ isSent (ev sent) peer e = true ∧ online ev peer t = true
   | .succeed atSelection cert =>
       atSelection < t ∧ (∀ s : Fin t, replied (ev s) atSelection = false) ∧
@@ -348,10 +351,13 @@ private theorem selected_entry {event : Event n} {e : Entry} (packet : carries e
   cases event <;> simp [carries, selected] at packet ⊢
   assumption
 
-private theorem sent_entry {event : Event n} {i : Fin n} {e : Entry} (packet : isSent event i e = true) :
-    ∃ source, event = .repairSend source i e := by
-  cases event <;> simp [isSent] at packet ⊢
-  exact packet
+theorem repair_source {ev : Schedule n} {limit s : Nat} {i : Fin n} {e : Entry}
+    (valid : ValidAt ev limit s) (packet : isSent (ev s) i e = true) :
+    ∃ source, durable ev source s = e := by
+  cases h : ev s <;> simp [isSent, h] at packet
+  all_goals
+    rw [ValidAt, h] at valid
+    exact ⟨_, valid.2.trans packet.2⟩
 
 private theorem vote_facts {ev : Schedule n} {limit t s : Nat} {c : Choice n} {i : Fin n} {e : Entry}
     (valid : Accepted ev limit) (chosen : ev t = .select c) (vote : c.votes i = some (s, e)) :
@@ -440,10 +446,8 @@ theorem provenance {ev : Schedule n} {limit : Nat} (valid : Accepted ev limit) (
         by_cases dest : i = peer
         · simp [dest] at msg
           subst e
-          obtain ⟨source, packet⟩ := sent_entry step.2.1
-          have snapshot := valid s
-          simp only [ValidAt, packet] at snapshot
-          rw [← snapshot.2]
+          obtain ⟨source, snapshot⟩ := repair_source (valid s) step.2.1
+          rw [← snapshot]
           exact ((ih s step.1).1 source).later (Nat.le_of_lt step.1)
         · simp [dest] at msg
 
@@ -753,11 +757,13 @@ private theorem finite_deadline {α : Type} (targets : List α) (p : α → Nat 
 
 /-- After a stable cut, all healthy members eventually hold the surviving
     maximum entry permanently. The result also applies when that entry is a tombstone. -/
-theorem repair_converges {ev : Schedule n} {limit cut : Nat} {source : Fin n} {healthy : Fin n → Bool}
+theorem repair_converges_from_capture {ev : Schedule n} {limit cut : Nat} {source : Fin n}
+    {healthy : Fin n → Bool}
     (valid : Accepted ev limit) (latest : Entry) (survives : durable ev source cut = latest)
     (atCut : ∀ i, (durable ev i cut).tag ≤ latest.tag)
     (quiet : ∀ s i e, cut ≤ s → delivery ev s i = some e → e.tag ≤ latest.tag)
-    (fair : FairRepair ev cut source healthy) :
+    (fair : ∀ target, healthy target = true → target ≠ source →
+      ∃ s a e, cut ≤ s ∧ s < a ∧ durable ev source s = e ∧ ev a = .repairApply s target e) :
     ∃ t, ∀ i, healthy i = true → ∀ later ≥ t, durable ev i later = latest := by
   have origin : Origin ev cut latest := survives ▸ (provenance valid cut).1 source
   have stays {i : Fin n} {t : Nat} (later : cut ≤ t)
@@ -767,12 +773,15 @@ theorem repair_converges {ev : Schedule n} {limit cut : Nat} {source : Fin n} {h
   let members := (List.finRange n).filter healthy
   obtain ⟨stop, ready⟩ := finite_deadline members (fun i t => durable ev i t = latest) (by
     intro i member
-    obtain ⟨sentAt, arrivesAt, e, pastCut, arrives, sent, delivered⟩ := fair i (List.mem_filter.mp member).2
-    have last := valid sentAt
-    simp only [ValidAt, sent] at last
+    by_cases same : i = source
+    · subst i
+      refine ⟨cut, fun t later => stays later ?_⟩
+      exact survives ▸ replica_monotone (delivery ev) source later
+    obtain ⟨sentAt, arrivesAt, e, pastCut, arrives, captured, delivered⟩ :=
+      fair i (List.mem_filter.mp member).2 same
     have fromMax := replica_monotone (delivery ev) source pastCut
     rw [← show durable ev source cut = replicaState (delivery ev) source cut from rfl, survives] at fromMax
-    have sentLatest : e = latest := last.2.symm.trans (stays pastCut fromMax)
+    have sentLatest : e = latest := captured.symm.trans (stays pastCut fromMax)
     have msg : delivery ev arrivesAt i = some latest := by simp [delivery, delivered, sentLatest]
     have applied : latest.tag ≤ (durable ev i (arrivesAt + 1)).tag := by
       rw [durable_apply msg]
@@ -780,6 +789,19 @@ theorem repair_converges {ev : Schedule n} {limit cut : Nat} {source : Fin n} {h
     refine ⟨arrivesAt + 1, fun t later => stays (by omega) ?_⟩
     exact Nat.le_trans applied (replica_monotone (delivery ev) i later))
   exact ⟨stop, fun i h t later => ready i (List.mem_filter.mpr ⟨mem_members i, h⟩) t later⟩
+
+theorem repair_converges {ev : Schedule n} {limit cut : Nat} {source : Fin n} {healthy : Fin n → Bool}
+    (valid : Accepted ev limit) (latest : Entry) (survives : durable ev source cut = latest)
+    (atCut : ∀ i, (durable ev i cut).tag ≤ latest.tag)
+    (quiet : ∀ s i e, cut ≤ s → delivery ev s i = some e → e.tag ≤ latest.tag)
+    (fair : FairRepair ev cut source healthy) :
+    ∃ t, ∀ i, healthy i = true → ∀ later ≥ t, durable ev i later = latest := by
+  apply repair_converges_from_capture valid latest survives atCut quiet
+  intro i up _
+  obtain ⟨s, a, e, fresh, later, sent, applied⟩ := fair i up
+  have step := valid s
+  simp only [ValidAt, sent] at step
+  exact ⟨s, a, e, fresh, later, step.2, applied⟩
 
 theorem periodic_repair_converges {ev : Schedule n} {limit cut : Nat} {source : Fin n}
     {healthy : Fin n → Bool} (valid : Accepted ev limit) (latest : Entry)

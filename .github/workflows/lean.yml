@@ -11,7 +11,6 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: formal
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,7 +21,4 @@ jobs:
             sh -s -- -y --no-modify-path --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Verify the Lean models
-        run: |
-          lean -DwarningAsError=true -o "$RUNNER_TEMP/QuorumRegister.olean" QuorumRegister.lean
-          LEAN_PATH="$RUNNER_TEMP" lean -DwarningAsError=true -o "$RUNNER_TEMP/Protocol.olean" Protocol.lean
-          LEAN_PATH="$RUNNER_TEMP" lean -DwarningAsError=true V0Contracts.lean
+        run: bash formal/check.sh

@@ -12,9 +12,13 @@ def messageLimit : Nat := 2 * 1024 * 1024
 structure Key where
   space : Bytes
   key : Bytes
+  deriving DecidableEq
 
 def Key.withinBounds (k : Key) : Prop :=
   0 < k.space.length ∧ k.space.length ≤ keyspaceLimit ∧ k.key.length ≤ keyLimit
+
+instance (k : Key) : Decidable k.withinBounds :=
+  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
 
 inductive WireState where
   | value (bytes : Bytes)
@@ -341,6 +345,7 @@ structure Receipt (n : Nat) where
   coordinator : Fin n
   nonce : Nat
   phase : Phase
+  deriving DecidableEq
 
 def Receipt.matches (r : Receipt n) (peer sender : Fin n) (nonce : Nat) (phase : Phase) : Prop :=
   r.authenticated = peer ∧ r.reported = peer ∧ r.coordinator = sender ∧ r.nonce = nonce ∧ r.phase = phase
@@ -413,19 +418,14 @@ theorem bounded_scan_covers_index (xs : List α) (size : Nat) (positive : 0 < si
 theorem repair_keeps_tag_and_reservation (ev : Protocol.Schedule n) (limit t sent : Nat)
     (i : Fin n) (incoming : Entry) (valid : Protocol.Accepted ev limit)
     (step : ev t = .repairApply sent i incoming) :
-    (∃ source, ev sent = .repairSend source i incoming ∧ incoming = Protocol.durable ev source sent) ∧
+    (∃ source, Protocol.durable ev source sent = incoming) ∧
       Protocol.durable ev i (t + 1) = install (Protocol.durable ev i t) incoming ∧
       Protocol.reservation ev i (t + 1) = Protocol.reservation ev i t := by
   have message := valid t
   simp only [Protocol.ValidAt, step] at message
   have delivered : Protocol.delivery ev t i = some incoming := by simp [Protocol.delivery, step]
-  refine ⟨?_, Protocol.durable_apply delivered, by simp [Protocol.reservation, step]⟩
-  have packet := message.2.1
-  cases eq : ev sent <;> simp [Protocol.isSent, eq] at packet
-  obtain ⟨rfl, rfl⟩ := packet
-  have source := valid sent
-  simp only [Protocol.ValidAt, eq] at source
-  exact ⟨_, rfl, source.2.symm⟩
+  exact ⟨Protocol.repair_source (valid sent) message.2.1,
+    Protocol.durable_apply delivered, by simp [Protocol.reservation, step]⟩
 
 def mayProbe (retryAt now : Nat) (inFlight : Bool) : Bool :=
   decide (retryAt ≤ now) && !inFlight
