@@ -10,12 +10,11 @@ import (
 	"sync/atomic"
 
 	"connectrpc.com/connect"
+	"github.com/anaregdesign/knot/internal/contract"
 	"github.com/anaregdesign/knot/internal/transport"
 	knotv1 "github.com/anaregdesign/knot/pb/knot/v1"
 	"github.com/anaregdesign/knot/pb/knot/v1/knotv1connect"
 )
-
-const messageLimit = 2 << 20
 
 type Client struct {
 	http    *http.Client
@@ -49,7 +48,7 @@ func New(endpoints []string, tlsConfig *tls.Config) (*Client, error) {
 		}
 		seen[endpoint] = true
 		client.stores = append(client.stores, knotv1connect.NewStoreServiceClient(client.http, endpoint,
-			connect.WithReadMaxBytes(messageLimit), connect.WithSendMaxBytes(messageLimit)))
+			connect.WithReadMaxBytes(contract.MaxMessage), connect.WithSendMaxBytes(contract.MaxMessage)))
 	}
 	return client, nil
 }
@@ -64,6 +63,9 @@ func (c *Client) next() int {
 // Read distinguishes a present empty value from absence. It may try another
 // endpoint for an unavailable read, within the caller's context.
 func (c *Client) Read(ctx context.Context, keyspace string, key []byte) (value []byte, present bool, err error) {
+	if err := contract.CheckKey(keyspace, key); err != nil {
+		return nil, false, err
+	}
 	start := c.next()
 	for i := range c.stores {
 		if err := ctx.Err(); err != nil {
@@ -137,6 +139,12 @@ func (c *Client) Put(ctx context.Context, keyspace string, key, value []byte) er
 	if err := ctx.Err(); err != nil {
 		return &MutationError{Cause: err}
 	}
+	if err := contract.CheckKey(keyspace, key); err != nil {
+		return &MutationError{Cause: err}
+	}
+	if err := contract.CheckValue(value); err != nil {
+		return &MutationError{Cause: err}
+	}
 	_, err := c.stores[c.next()].Put(ctx, connect.NewRequest(&knotv1.PutRequest{
 		Key: &knotv1.Key{Keyspace: keyspace, Key: key}, Value: value,
 	}))
@@ -146,6 +154,9 @@ func (c *Client) Put(ctx context.Context, keyspace string, key, value []byte) er
 // Delete attempts exactly one RPC, including when the key is absent.
 func (c *Client) Delete(ctx context.Context, keyspace string, key []byte) error {
 	if err := ctx.Err(); err != nil {
+		return &MutationError{Cause: err}
+	}
+	if err := contract.CheckKey(keyspace, key); err != nil {
 		return &MutationError{Cause: err}
 	}
 	_, err := c.stores[c.next()].Delete(ctx, connect.NewRequest(&knotv1.DeleteRequest{

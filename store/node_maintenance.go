@@ -70,7 +70,21 @@ func (n *node) maintain(ctx context.Context) {
 			cursor = n.repairPage(ctx, cursor)
 		case <-compact:
 			n.foreground.compact(ctx, n.config.CompactIdle, func(ctx context.Context) {
-				_, err := n.db.TryCompact(ctx, n.config.DB, n.config.CompactMode == "key-order", n.config.CompactReserve)
+				start := time.Now()
+				mode := n.config.CompactMode
+				ran, err := n.db.TryCompact(ctx, n.config.DB, mode == "key-order", n.config.CompactReserve)
+				outcome := "success"
+				switch {
+				case errors.Is(err, core.ErrUnavailable):
+					outcome = "error"
+				case errors.Is(err, context.Canceled):
+					outcome = "canceled"
+				case err != nil:
+					outcome = "error"
+				case !ran:
+					outcome = "deferred"
+				}
+				n.metrics.Compact(mode, outcome, time.Since(start))
 				if err != nil && (!errors.Is(err, context.Canceled) || errors.Is(err, core.ErrUnavailable)) {
 					n.log.Warn("explicit compaction failed", "error", err)
 				}

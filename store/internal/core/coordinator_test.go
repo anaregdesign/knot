@@ -35,7 +35,7 @@ func (p testPeer) Apply(_ context.Context, _ Operation, _ Key, entry Entry) (uin
 
 func coordinator(t *testing.T, local Local, peers ...Peer) *Coordinator {
 	t.Helper()
-	c, err := NewCoordinator(0, local, append([]Peer{nil}, peers...), time.Second)
+	c, err := NewCoordinator(0, local, append([]Peer{nil}, peers...), time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

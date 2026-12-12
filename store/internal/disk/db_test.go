@@ -114,16 +114,34 @@ func TestBoundsAndConflictingReplay(t *testing.T) {
 func TestRecordClassesAndKeyspaces(t *testing.T) {
 	db, _ := database(t)
 	for i, key := range []core.Key{{Space: "a", Bytes: []byte("bc")}, {Space: "ab", Bytes: []byte("c")}} {
-		if _, err := db.Apply(context.Background(), key, core.Entry{Tag: uint64(i + 1), Present: true}); err != nil {
+		if _, err := db.Apply(t.Context(), key, core.Entry{Tag: uint64(i + 1), Present: true}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Reserve(t.Context(), key, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	for i, key := range []core.Key{{Space: "a", Bytes: []byte("bc")}, {Space: "ab", Bytes: []byte("c")}} {
 		if entry, err := db.Sample(t.Context(), key); err != nil || entry.Tag != uint64(i+1) {
 			t.Fatalf("key alias for %+v: %+v, %v", key, entry, err)
 		}
+	}
+}
+
+func TestCanceledStorageReadDoesNotQuarantine(t *testing.T) {
+	db, _ := database(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	key := core.Key{Space: "cancel"}
+	// Exercise cancellation after the caller's initial health check.
+	db.mu.Lock()
+	_, _, err := db.getLocked(ctx, recordKey(entryClass, key))
+	db.mu.Unlock()
+	if !errors.Is(err, context.Canceled) || errors.Is(err, core.ErrUnavailable) {
+		t.Fatalf("wrapped Tarp cancellation was treated as storage failure: %v", err)
+	}
+	if _, err := db.Sample(t.Context(), key); err != nil {
+		t.Fatalf("canceled call poisoned later samples: %v", err)
 	}
 }

@@ -32,9 +32,10 @@ type Coordinator struct {
 	local   Local
 	peers   []Peer
 	timeout time.Duration
+	observe func(string, time.Duration)
 }
 
-func NewCoordinator(self uint32, local Local, peers []Peer, timeout time.Duration) (*Coordinator, error) {
+func NewCoordinator(self uint32, local Local, peers []Peer, timeout time.Duration, observe func(string, time.Duration)) (*Coordinator, error) {
 	if len(peers) < 1 || len(peers) > MaxMembers || self >= uint32(len(peers)) || local == nil || timeout <= 0 {
 		return nil, fmt.Errorf("%w: coordinator configuration", ErrInvalid)
 	}
@@ -43,7 +44,13 @@ func NewCoordinator(self uint32, local Local, peers []Peer, timeout time.Duratio
 			return nil, fmt.Errorf("%w: missing peer %d", ErrInvalid, i)
 		}
 	}
-	return &Coordinator{self: self, local: local, peers: append([]Peer(nil), peers...), timeout: timeout}, nil
+	return &Coordinator{self: self, local: local, peers: append([]Peer(nil), peers...), timeout: timeout, observe: observe}, nil
+}
+
+func (c *Coordinator) record(phase string, start time.Time) {
+	if c.observe != nil {
+		c.observe(phase, time.Since(start))
+	}
 }
 
 func collect[T any](ctx context.Context, members int, get func(context.Context, int) (T, error)) ([]T, error) {
@@ -81,6 +88,7 @@ func collect[T any](ctx context.Context, members int, get func(context.Context, 
 }
 
 func (c *Coordinator) query(ctx context.Context, id Operation, key Key) (Entry, bool, error) {
+	defer c.record("query", time.Now())
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	entries, err := collect(ctx, len(c.peers), func(ctx context.Context, i int) (Entry, error) {
@@ -107,6 +115,7 @@ func (c *Coordinator) query(ctx context.Context, id Operation, key Key) (Entry, 
 }
 
 func (c *Coordinator) apply(ctx context.Context, id Operation, key Key, entry Entry) error {
+	defer c.record("apply", time.Now())
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	_, err := collect(ctx, len(c.peers), func(ctx context.Context, i int) (uint64, error) {

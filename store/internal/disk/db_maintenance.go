@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/bits"
 	"syscall"
+	"time"
 
 	"github.com/anaregdesign/knot/store/internal/core"
 	"github.com/anaregdesign/tarp"
@@ -43,9 +44,11 @@ func (d *DB) Page(ctx context.Context, after []byte, limit int) ([]Record, []byt
 	}
 	page := make([]Record, 0, limit)
 	var next []byte
+	start := time.Now()
+	defer d.record("scan", start)
 	for row, err := range d.raw.ScanRange(ctx, lower, []byte{reservationClass}) {
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if canceledRead(err) {
 				return nil, nil, err
 			}
 			return nil, nil, d.quarantine(err)
@@ -73,6 +76,13 @@ func (d *DB) Page(ctx context.Context, after []byte, limit int) ([]Record, []byt
 func hasHeadroom(free, reserve, live uint64) bool {
 	return free >= reserve && live <= (free-reserve)/2
 }
+
+func (d *DB) CacheCounts() (hits, misses uint64) {
+	cache := d.raw.Stats().ValueCache
+	return cache.Hits, cache.Misses
+}
+
+func (d *DB) AutoReclaimedBytes() uint64 { return d.raw.AutoCompactionStatus().UnlinkedBytes }
 
 func (d *DB) TryCompact(ctx context.Context, dir string, keyOrder bool, reserve uint64) (bool, error) {
 	if err := d.health(ctx); err != nil {

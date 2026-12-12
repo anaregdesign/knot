@@ -18,6 +18,7 @@ import (
 	"github.com/anaregdesign/knot/store/internal/core"
 	"github.com/anaregdesign/knot/store/internal/disk"
 	"github.com/anaregdesign/knot/store/internal/rpc"
+	"github.com/anaregdesign/knot/store/internal/telemetry"
 )
 
 type node struct {
@@ -27,6 +28,7 @@ type node struct {
 	config     config.Config
 	log        *slog.Logger
 	foreground *activity
+	metrics    *telemetry.Metrics
 }
 
 func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, error) {
@@ -41,8 +43,9 @@ func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, er
 	if err != nil {
 		return nil, fmt.Errorf("encode fixed configuration: %w", err)
 	}
+	metrics := telemetry.New()
 	db, err := disk.Open(ctx, disk.Options{Directory: c.DB, Configuration: marker,
-		Member: c.Member, Members: len(c.Peers), Bootstrap: c.Bootstrap})
+		Member: c.Member, Members: len(c.Peers), Bootstrap: c.Bootstrap, Observe: metrics.Storage})
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +57,7 @@ func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, er
 			contacts[i] = peers[i]
 		}
 	}
-	coordinator, err := core.NewCoordinator(c.Member, db, contacts, c.PhaseTimeout)
+	coordinator, err := core.NewCoordinator(c.Member, db, contacts, c.PhaseTimeout, metrics.Quorum)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -63,9 +66,18 @@ func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, er
 	peer := rpc.PeerHandler{Cluster: c.Cluster, Self: c.Member, Members: len(c.Peers), Local: db, Log: log}
 	mux.Handle(public.Handler())
 	mux.Handle(peer.Handler())
+	metrics.Engine(db.CacheCounts, db.AutoReclaimedBytes)
+	metricsHandler := metrics.Handler()
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		if !rpc.IsPublicClient(r.Context(), c.Cluster) {
+			http.Error(w, "public client role required", http.StatusForbidden)
+			return
+		}
+		metricsHandler.ServeHTTP(w, r)
+	})
 	foreground := &activity{quietSince: time.Now()}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != peerv1connect.PeerServiceRepairProcedure {
+		if r.URL.Path != peerv1connect.PeerServiceRepairProcedure && r.URL.Path != "/metrics" {
 			defer foreground.begin()()
 		}
 		mux.ServeHTTP(w, r)
@@ -81,7 +93,7 @@ func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, er
 		ErrorLog:    slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	return &node{db: db, peers: peers, server: srv, config: c, log: log, foreground: foreground}, nil
+	return &node{db: db, peers: peers, server: srv, config: c, log: log, foreground: foreground, metrics: metrics}, nil
 }
 
 func (n *node) close() error {

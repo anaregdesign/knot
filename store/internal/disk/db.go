@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/anaregdesign/knot/store/internal/core"
 	"github.com/anaregdesign/tarp"
@@ -19,6 +21,7 @@ type Options struct {
 	Member        uint32
 	Members       int
 	Bootstrap     bool
+	Observe       func(string, time.Duration)
 }
 
 type DB struct {
@@ -27,6 +30,7 @@ type DB struct {
 	members int
 	mu      sync.Mutex
 	broken  error
+	observe func(string, time.Duration)
 }
 
 func Open(ctx context.Context, o Options) (*DB, error) {
@@ -42,6 +46,9 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 	if o.Bootstrap {
 		if err = os.Mkdir(o.Directory, 0o700); err != nil {
 			return nil, fmt.Errorf("bootstrap requires a new database directory: %w", err)
+		}
+		if err = syncDirectory(filepath.Dir(filepath.Clean(o.Directory))); err != nil {
+			return nil, fmt.Errorf("publish database directory: %w", err)
 		}
 		raw, err = tarp.OpenContext(ctx, o.Directory, tarpOptions)
 	} else {
@@ -62,10 +69,24 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("verify durable startup marker: %w", err), raw.Close())
 	}
-	return &DB{raw: raw, member: o.Member, members: o.Members}, nil
+	return &DB{raw: raw, member: o.Member, members: o.Members, observe: o.Observe}, nil
 }
 
 func (d *DB) Close() error { return d.raw.Close() }
+
+func syncDirectory(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
+func (d *DB) record(operation string, start time.Time) {
+	if d.observe != nil {
+		d.observe(operation, time.Since(start))
+	}
+}
 
 func (d *DB) healthLocked(ctx context.Context) error {
 	if d.broken != nil {
@@ -82,24 +103,37 @@ func (d *DB) quarantineLocked(err error) error {
 }
 
 func (d *DB) getLocked(ctx context.Context, key []byte) (value []byte, found bool, err error) {
+	start := time.Now()
 	data, err := d.raw.GetContext(ctx, key)
+	d.record("get", start)
 	switch {
 	case err == nil:
 		return data, true, nil
 	case errors.Is(err, tarp.ErrNotFound):
 		return nil, false, nil
-	case err == ctx.Err():
+	case canceledRead(err):
 		return nil, false, err
 	default:
 		return nil, false, d.quarantineLocked(err)
 	}
 }
 
+func canceledRead(err error) bool {
+	var op *tarp.OpError
+	if errors.As(err, &op) {
+		return op.Outcome == tarp.NotApplied && (op.Err == context.Canceled || op.Err == context.DeadlineExceeded)
+	}
+	return err == context.Canceled || err == context.DeadlineExceeded
+}
+
 func (d *DB) putLocked(key, value []byte) error {
 	if engineOverhead+len(key)+len(value) > maxRecord {
 		return fmt.Errorf("%w: complete storage record", core.ErrCapacity)
 	}
-	if err := d.raw.Put(key, value); err != nil {
+	start := time.Now()
+	err := d.raw.Put(key, value)
+	d.record("put", start)
+	if err != nil {
 		return d.quarantineLocked(err)
 	}
 	return nil
