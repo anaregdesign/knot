@@ -523,6 +523,122 @@ theorem decreasing_snapshot_rejected (before after : Nat × Nat)
 
 end Qualification
 
+section Workloads
+
+inductive WorkloadMethod where
+  | read | put | delete
+  deriving DecidableEq
+
+def readAssignments (attempts workers : Nat) : List (Nat × Nat) :=
+  (List.range attempts).map fun i => (i, i % workers)
+
+theorem read_plan_preserves_slots (attempts workers : Nat) :
+    (readAssignments attempts workers).map Prod.fst = List.range attempts := by
+  simp [readAssignments, Function.comp_def]
+
+def mixedMethods : List WorkloadMethod :=
+  [.read, .read, .read, .read, .read, .read, .read, .put, .put, .delete]
+
+def methodCount (method : WorkloadMethod) (methods : List WorkloadMethod) : Nat :=
+  (methods.filter fun m => decide (m = method)).length
+
+theorem mixed_permutation_keeps_mix (shuffled : List WorkloadMethod)
+    (perm : shuffled.Perm mixedMethods) :
+    methodCount .read shuffled = 7 ∧ methodCount .put shuffled = 2 ∧
+      methodCount .delete shuffled = 1 := by
+  have same (m : WorkloadMethod) : methodCount m shuffled = methodCount m mixedMethods :=
+    (perm.filter fun x => decide (x = m)).length_eq
+  rw [same, same, same]
+  decide
+
+def mixedKey (lane : Fin 4) (offset : Fin 4) : Nat := lane.val + 4 * offset.val
+
+theorem mixed_key_is_seeded_and_owned (lane offset : Fin 4) :
+    mixedKey lane offset < 16 ∧ mixedKey lane offset % 4 = lane.val := by
+  constructor
+  · have l := lane.isLt
+    have o := offset.isLt
+    unfold mixedKey
+    omega
+  · simp [mixedKey, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt lane.isLt]
+
+theorem mixed_lanes_separate_keys (left right a b : Fin 4)
+    (same : mixedKey left a = mixedKey right b) : left = right := by
+  apply Fin.ext
+  have eq : mixedKey left a % 4 = mixedKey right b % 4 := congrArg (· % 4) same
+  rwa [(mixed_key_is_seeded_and_owned left a).2, (mixed_key_is_seeded_and_owned right b).2] at eq
+
+def skewBucket (slot draw : Nat) : Nat := if slot % 10 = 0 then 1 + draw % 3 else 0
+
+theorem skew_block_has_nine_hot_slots (draw : Nat) :
+    ((List.range 10).filter fun i => decide (skewBucket i draw = 0)).length = 9 := by
+  simp [skewBucket, List.range_succ]
+
+theorem checked_churn_sequence (value : Bytes) :
+    LegalSequence none [.write (some value), .write none, .read none] := by
+  apply sequence_checker_sound
+  simp [checkSequence]
+
+inductive WorkloadOutcome where
+  | success | failedRead | rejected | unknown
+  deriving DecidableEq
+
+def workloadMutationFailure (evidence : Option Failure) : WorkloadOutcome :=
+  match clientFailure evidence with
+  | .rejected => .rejected
+  | .unknown => .unknown
+
+theorem missing_mutation_outcome_is_not_rejected :
+    workloadMutationFailure none = .unknown := rfl
+
+def workloadCount (outcome : WorkloadOutcome) (samples : List WorkloadOutcome) : Nat :=
+  (samples.filter fun x => decide (x = outcome)).length
+
+theorem workload_report_is_complete (samples : List WorkloadOutcome) (nonempty : 0 < samples.length) :
+    workloadCount .success samples + workloadCount .failedRead samples +
+        workloadCount .rejected samples + workloadCount .unknown samples = samples.length ∧
+      p99Index samples.length < samples.length := by
+  refine ⟨?_, p99_index_in_range _ nonempty⟩
+  clear nonempty
+  induction samples with
+  | nil => rfl
+  | cons outcome rest ih =>
+    cases outcome <;> simp [workloadCount] at ih ⊢ <;> omega
+
+inductive WorkloadObservation where
+  | sdkCall (method : WorkloadMethod)
+  | localSample (entry : Entry)
+
+def passiveSamples (entries : List Entry) : List WorkloadObservation :=
+  entries.map WorkloadObservation.localSample
+
+theorem passive_samples_never_use_sdk (entries : List Entry) (method : WorkloadMethod) :
+    WorkloadObservation.sdkCall method ∉ passiveSamples entries := by
+  simp [passiveSamples]
+
+theorem tagged_repairs_supply_expected_samples (value old tombstone : Entry)
+    (newValue : 0 < value.tag) (present : value.payload.isSome)
+    (older : old.tag < tombstone.tag) (absent : tombstone.payload = none) :
+    passiveSamples [install initial value, install old tombstone] =
+        [.localSample value, .localSample tombstone] ∧
+      (install initial value).payload.isSome ∧
+      (install old tombstone).payload = none ∧ 0 < (install old tombstone).tag := by
+  have positive : 0 < tombstone.tag := by omega
+  simp [passiveSamples, install, initial, newValue, older, present, absent, positive]
+
+def checkpointOverlap (callStart callEnd compactStart compactEnd : Nat) : Bool :=
+  decide (max callStart compactStart < min callEnd compactEnd)
+
+theorem checkpoint_overlap_has_common_time (callStart callEnd compactStart compactEnd : Nat)
+    (observed : checkpointOverlap callStart callEnd compactStart compactEnd = true) :
+    ∃ t, callStart ≤ t ∧ t < callEnd ∧ compactStart ≤ t ∧ t < compactEnd := by
+  simp only [checkpointOverlap, decide_eq_true_eq] at observed
+  exact ⟨max callStart compactStart, Nat.le_max_left _ _,
+    Nat.lt_of_lt_of_le observed (Nat.min_le_left _ _), Nat.le_max_right _ _,
+    Nat.lt_of_lt_of_le observed (Nat.min_le_right _ _)⟩
+
+end Workloads
+
 section Release
 
 inductive GoModule where

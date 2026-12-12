@@ -8,6 +8,8 @@ These are functional and process-recovery results. They do not qualify cold powe
 
 ## Workload measurements
 
+These are the historical `BenchmarkThreeStore` measurements. The separate [selectable workload suite](../benchmarks/README.md) uses new scenarios; it is not a replacement for the matched reproduction below.
+
 From the repository root, run `benchmarks/run.sh` (`ATTEMPTS=60 REPEATS=2` by default). The measurements below used Go 1.27.3 on Darwin/arm64, an Apple M3 Max, and APFS on the local SSD. The fixture runs three TLS Stores over loopback in one process with separate database directories, a one-second phase budget, a 30 ms repair interval, and a 50 ms peer cooldown. It seeds 16 keys with 1 KiB values, issues one call at a time, and rotates among three single-endpoint SDK clients.
 
 | Profile | Attempts/s, runs 1 / 2 | p99 (ms), runs 1 / 2 | Errors, runs 1 / 2 |

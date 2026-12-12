@@ -51,6 +51,8 @@ Expose Prometheus metrics that distinguish replica wait, Tarp processing time, L
 
 Each benchmark profile also reports interval observations from the three Stores' existing Prometheus registries. Report query and apply separately, Tarp Get, Put, and Scan separately, cache hits and misses, and automatic and explicit maintenance separately. Quorum and local storage durations can overlap; neither their sum nor per-Store elapsed time summed over the cluster is client latency. Use repeated matched runs and report the observed variation before attributing a client improvement to a change.
 
+The opt-in [workload suite](../benchmarks/README.md) adds a matched read-concurrency comparison, uniform and hot-set mixes across Keyspaces, large overwrites, create/delete churn, isolation and passive recovery, and load during both checkpoint modes. Use fixed attempt counts, seeded inputs, fresh loopback fixtures, and separate foreground, fault-control, and recovery evidence. Count failed reads, rejected mutations, and unknown mutations separately without retrying them. Check key state, workload coverage, and metric validity before accepting a run. These scenarios neither add API operations nor replace the historical qualification benchmark.
+
 The [v0 qualification procedure](v0.md#implementation-qualification) checks accepted per-key histories and durable state independently of Lean. `/metrics` uses the same mTLS listener and requires the public client role.
 
 ## Development and releases
