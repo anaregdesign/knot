@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"iter"
 	"os"
 	"path/filepath"
 	"sync"
@@ -24,8 +25,18 @@ type Options struct {
 	Observe       func(string, time.Duration)
 }
 
+type localEngine interface {
+	Close() error
+	GetContext(context.Context, []byte) ([]byte, error)
+	Put([]byte, []byte) error
+	ScanRange(context.Context, []byte, []byte, ...tarp.ScanOption) iter.Seq2[tarp.Entry, error]
+	Stats() tarp.Stats
+	AutoCompactionStatus() tarp.AutoCompactionStatus
+	Compact(context.Context, ...tarp.CompactOption) (tarp.CompactResult, error)
+}
+
 type DB struct {
-	raw             *tarp.DB
+	raw             localEngine
 	member          uint32
 	members         int
 	mu              sync.Mutex
