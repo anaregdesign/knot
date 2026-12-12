@@ -1,9 +1,9 @@
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
-github.com/anaregdesign/knot/pb v0.0.0-20261212013934-289cf68aee3d h1:/Pl8sbPZIf5nqSMMBT2oifaZI7joLLMv4N6mG2CtcR4=
-github.com/anaregdesign/knot/pb v0.0.0-20261212013934-289cf68aee3d/go.mod h1:rcEYZZGjbhz27faeJ3LiMS5MNn4JH/9YMCMvG9t0XLA=
-github.com/anaregdesign/knot/sdk v0.0.0-20261212014209-1f2ee150ae7f h1:6NTG70YAlhopbernuMDokDsSS09G//E8UQi/jaWReag=
-github.com/anaregdesign/knot/sdk v0.0.0-20261212014209-1f2ee150ae7f/go.mod h1:e8w9hg/1DNf0f+CaiBeFAnKxAtHTzSouuCiNBEYxuqo=
+github.com/anaregdesign/knot/pb v0.0.0-20261212014229-629fb7d28cb9 h1:PvSCjUaydt1UOfGRBCkMC8oblW2kAzHWVQlcfIeTovM=
+github.com/anaregdesign/knot/pb v0.0.0-20261212014229-629fb7d28cb9/go.mod h1:rcEYZZGjbhz27faeJ3LiMS5MNn4JH/9YMCMvG9t0XLA=
+github.com/anaregdesign/knot/sdk v0.0.0-20261212015014-2b8f130cbcc9 h1:JB/WXZm9ele7lO3asLSCy6iDHSb7uS0uvdVFIjHeVjU=
+github.com/anaregdesign/knot/sdk v0.0.0-20261212015014-2b8f130cbcc9/go.mod h1:0eHj0JevTaGbcd5BLNKthIy3O5yVjG8FjkLCELqvsJw=
 github.com/anaregdesign/tarp v0.23.0 h1:J8fQpMzAYG3q9UOWXkYM3tGROAMhsdnzYhSydNM7S7E=
 github.com/anaregdesign/tarp v0.23.0/go.mod h1:V+x1ZRDKaituOeiBNQl7XvWP43S8iqPAVEfsN/JtUXc=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=

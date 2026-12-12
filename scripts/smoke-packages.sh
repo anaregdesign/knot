@@ -12,7 +12,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 namespace=github.com/anaregdesign/knot
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/knot-module.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-export GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$tmp/module-cache" GONOSUMDB="$namespace/*"
+export GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$tmp/module-cache"
 revision=$(git rev-parse HEAD)
 timestamp=$(git show -s --format=%cI "$revision")
 for part in pb sdk store; do
@@ -26,13 +26,14 @@ for part in pb sdk store; do
 
   go -C "$consumer" mod init "example.com/knot-release-check/$part"
   go -C "$consumer" mod edit -require "$module@$version"
-  GOPROXY="file://$tmp/proxy" GONOPROXY=none go -C "$consumer" mod download "$module@$version"
+  GOPROXY="file://$tmp/proxy" GONOPROXY=none GONOSUMDB="$module" \
+    go -C "$consumer" mod download "$module@$version"
   case "$part" in
     pb) targets=("$module/...") ;;
     sdk) targets=("$module") ;;
     store) targets=("$module/cmd/knot-store") ;;
   esac
-  # Only the named candidate came from the local proxy. Resolve pinned siblings from Git.
-  GONOPROXY="$namespace/*" go -C "$consumer" build -mod=mod "${targets[@]}"
+  # Only the candidate has a local version; resolve its siblings normally.
+  GONOSUMDB="$module" go -C "$consumer" build -mod=mod "${targets[@]}"
   printf 'Built %s@%s from %s (local preview)\n' "$module" "$version" "$revision"
 done
