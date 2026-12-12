@@ -29,6 +29,8 @@ import StoreExamples
 #print axioms Knot.Store.observed_success_iff_response
 #print axioms Knot.Store.abandonment_cannot_be_followed_by_observed_success
 #print axioms Knot.Store.observed_rejection_never_dispatched
+#print axioms Knot.Store.observed_rejection_cannot_apply
+#print axioms Knot.Store.abandoned_selection_has_no_response
 #print axioms Knot.Store.uncertain_cannot_supply_ack
 #print axioms Knot.Store.matched_ack_durable
 #print axioms Knot.Store.put_ack_uses_return_not_frontier

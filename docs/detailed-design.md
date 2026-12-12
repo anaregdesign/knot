@@ -90,6 +90,8 @@ Use env-only typed configuration in the existing configuration boundary and boun
 
 ## Handoff and limits
 
+The [implementation qualification](v0.md#implementation-qualification) checks effects independently of the model. `observed_rejection_cannot_apply` excludes an Apply event even on delayed delivery after a trusted rejection; `abandoned_selection_has_no_response` excludes a success time for the matching call's projection but does not erase its publication events. The bounded Go search must still check agreement with the timed per-key observations; it is not a proof over all executions.
+
 Implement or review one slice at a time: codec and admission; local state and crash cut points; authenticated calls and outcomes; repair and maintenance; measurement and packaging. Preserve the checker and negative traces when a boundary changes. Instrument the adapter integration tests so each accepted receipt and public result can be attributed to its own call, key and local evidence. Process-stop tests and matched workload tests are necessary evidence, not proofs of power-loss safety, real-world availability, recovery latency or existing Go conformance.
 
 Before claiming deployment conformance, verify that each Go/TLS/Tarp path emits only the modeled evidence, including owned state across early cancellation, public retry behavior, and preservation of the selected frontier through checkpoint/reopen on the target stack. No dynamic membership, replacing a lost ID, tombstone reclamation, cross-key atomicity, minority success on arbitrary operations, or numeric performance guarantee is part of this design.

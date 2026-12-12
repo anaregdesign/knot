@@ -63,6 +63,8 @@ The opt-in [workload suite](../benchmarks/README.md) adds a matched read-concurr
 
 The [v0 qualification procedure](v0.md#implementation-qualification) checks accepted per-key histories and durable state independently of Lean. `/metrics` uses the same mTLS listener and requires the public client role.
 
+The conformance run checks independent histories for identical key bytes under distinct Keyspaces, records client invocation and terminal success order, and tests both an observed unknown effect and a rejected attempt with no effect. Use repeated matched workload dry runs for coverage, not as evidence of a speedup or a deployment guarantee.
+
 ## Development and releases
 
 | Path | Planned responsibility |

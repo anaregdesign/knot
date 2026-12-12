@@ -415,6 +415,39 @@ theorem observed_rejection_never_dispatched {cfg : Config} {h : History n}
   simp only [Step, rejected] at step
   exact rejected_never_dispatched run start step.1.2 dispatched
 
+theorem observed_rejection_cannot_apply {cfg : Config} {h : History n} (run : Reachable cfg h)
+    {b s issued t p rpc : Nat} {c : Call n} {j : Join n} {a : Allocation}
+    {i auth : Fin n} {finish : Finish} (start : j.start = b)
+    (rejected : h s = .seeRejection c b issued)
+    (delivered : h t = .apply j a p rpc i auth finish) : False := by
+  have step := run t
+  simp only [Step, delivered] at step
+  exact observed_rejection_never_dispatched run start rejected step.2.1.2
+
+theorem abandoned_selection_has_no_response {cfg : Config} {h : History n}
+    (run : Reachable cfg h) {s p stop : Nat} {j : Join n} {a : Allocation}
+    (selected : h p = .choose j a) (abandoned : h s = .abandon j.call j.start) :
+    Protocol.response (project h j.call.key) stop p = none := by
+  cases response : Protocol.response (project h j.call.key) stop p with
+  | none => rfl
+  | some t =>
+    obtain ⟨_, j', a', done, issued, observed, _⟩ :=
+      (observed_success_iff_response run _ p t stop).mp response
+    have observedStep := run t
+    simp only [Step, observed] at observedStep
+    have picked := (certificate_bounds run observedStep.1).2.1
+    rw [selected] at picked
+    cases picked
+    exfalso
+    rcases Nat.lt_trichotomy s t with before | rfl | after
+    · exact abandonment_cannot_be_followed_by_observed_success run before abandoned observed
+    · rw [abandoned] at observed
+      contradiction
+    · have abandonedStep := run s
+      simp only [Step, abandoned] at abandonedStep
+      have notEnded := abandonedStep.2 ⟨t, after⟩
+      simp [endedFor, observed] at notEnded
+
 theorem uncertain_cannot_supply_ack {h : History n} {j : Join n} {a : Allocation}
     {p rpc s t : Nat} {i : Fin n} {f : Finish} {r : Answer n Nat}
     (stamp : r.produced = s) (errored : f ≠ .confirmed)
