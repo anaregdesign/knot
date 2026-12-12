@@ -9,18 +9,30 @@ if [[ ! "$version" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ${#version} -gt 
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-module=github.com/anaregdesign/knot
+namespace=github.com/anaregdesign/knot
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/knot-module.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-archive="$tmp/proxy/$module/@v/$version"
-mkdir -p "$(dirname "$archive")" "$tmp/consumer"
-git show HEAD:go.mod > "$archive.mod"
-printf '{"Version":"%s","Time":"%s"}\n' "$version" "$(git show -s --format=%cI HEAD)" > "$archive.info"
-git archive --format=zip --prefix="$module@$version/" HEAD > "$archive.zip"
+export GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$tmp/module-cache" GONOSUMDB="$namespace/*"
+revision=$(git rev-parse HEAD)
+timestamp=$(git show -s --format=%cI "$revision")
+for part in pb sdk store; do
+  module="$namespace/$part"
+  archive="$tmp/proxy/$module/@v/$version"
+  consumer="$tmp/consumer/$part"
+  mkdir -p "$(dirname "$archive")" "$consumer"
+  git show "$revision:$part/go.mod" > "$archive.mod"
+  printf '{"Version":"%s","Time":"%s"}\n' "$version" "$timestamp" > "$archive.info"
+  git archive --format=zip --prefix="$module@$version/" "$revision:$part" > "$archive.zip"
 
-cd "$tmp/consumer"
-export GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$tmp/module-cache" GONOSUMDB="$module" GONOPROXY=none
-go mod init example.com/knot-release-check
-go mod edit -require "$module@$version"
-GOPROXY="file://$tmp/proxy" go mod download "$module@$version"
-go build -mod=mod "$module/pb/knot/v1" "$module/pb/knot/v1/knotv1connect" "$module/sdk"
+  go -C "$consumer" mod init "example.com/knot-release-check/$part"
+  go -C "$consumer" mod edit -require "$module@$version"
+  GOPROXY="file://$tmp/proxy" GONOPROXY=none go -C "$consumer" mod download "$module@$version"
+  case "$part" in
+    pb) targets=("$module/...") ;;
+    sdk) targets=("$module") ;;
+    store) targets=("$module/cmd/knot-store") ;;
+  esac
+  # Only the named candidate came from the local proxy. Resolve pinned siblings from Git.
+  GONOPROXY="$namespace/*" go -C "$consumer" build -mod=mod "${targets[@]}"
+  printf 'Built %s@%s from %s (local preview)\n' "$module" "$version" "$revision"
+done

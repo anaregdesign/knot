@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anaregdesign/knot/internal/transport"
+	"github.com/anaregdesign/knot/pb/transport"
 	"github.com/anaregdesign/knot/store/internal/core"
 )
 

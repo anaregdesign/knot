@@ -1,12 +1,13 @@
-module github.com/anaregdesign/knot
+module github.com/anaregdesign/knot/store
 
 go 1.26.0
 
 require (
 	connectrpc.com/connect v1.21.1
+	github.com/anaregdesign/knot/pb v0.0.0-20261212013934-289cf68aee3d
+	github.com/anaregdesign/knot/sdk v0.0.0-20261212013949-cf5c2102fbee
 	github.com/anaregdesign/tarp v0.23.0
 	github.com/prometheus/client_golang v1.25.0
-	google.golang.org/protobuf v1.36.12
 )
 
 require (
@@ -17,4 +18,5 @@ require (
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
 )

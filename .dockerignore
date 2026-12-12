@@ -1,7 +1,6 @@
 *
-!go.mod
-!go.sum
-!internal/
+!go.work
 !pb/
+!sdk/
 !store/
 **/*_test.go

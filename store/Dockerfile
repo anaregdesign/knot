@@ -2,15 +2,19 @@ FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e
 
 WORKDIR /src
 ENV GOTOOLCHAIN=local
-COPY go.mod go.sum ./
+COPY go.work ./
+COPY pb/go.mod pb/go.sum pb/
+COPY sdk/go.mod sdk/go.sum sdk/
+COPY store/go.mod store/go.sum store/
 RUN go mod download
-COPY internal/ internal/
 COPY pb/ pb/
+COPY sdk/ sdk/
 COPY store/ store/
+WORKDIR /src/store
 ARG TARGETOS
 ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
-    go build -mod=readonly -trimpath -buildvcs=false -o /out/knot-store ./store/cmd/knot-store \
+    go build -mod=readonly -trimpath -buildvcs=false -o /out/knot-store ./cmd/knot-store \
     && mkdir /out/data
 
 FROM scratch

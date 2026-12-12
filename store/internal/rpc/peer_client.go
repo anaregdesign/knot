@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/knot/internal/transport"
 	peerv1 "github.com/anaregdesign/knot/pb/knot/peer/v1"
 	"github.com/anaregdesign/knot/pb/knot/peer/v1/peerv1connect"
+	"github.com/anaregdesign/knot/pb/transport"
 	"github.com/anaregdesign/knot/store/internal/core"
 )
 

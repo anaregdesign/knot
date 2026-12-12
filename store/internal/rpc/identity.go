@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/anaregdesign/knot/internal/transport"
+	"github.com/anaregdesign/knot/pb/transport"
 )
 
 type certificateKey struct{}

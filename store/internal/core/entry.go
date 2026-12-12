@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/anaregdesign/knot/internal/contract"
+	"github.com/anaregdesign/knot/pb/contract"
 )
 
 const (
