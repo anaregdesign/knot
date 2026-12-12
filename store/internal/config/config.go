@@ -17,6 +17,11 @@ type Config struct {
 	Peers                              []string
 	Bootstrap                          bool
 	PhaseTimeout                       time.Duration
+	RepairInterval, PeerBackoff        time.Duration
+	RepairPage                         int
+	CompactMode                        string
+	CompactInterval, CompactIdle       time.Duration
+	CompactReserve                     uint64
 }
 
 func Load(lookup func(string) (string, bool)) (Config, error) {
@@ -60,6 +65,36 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	if c.PhaseTimeout, err = time.ParseDuration(env("KNOT_PHASE_TIMEOUT", "2s")); err != nil ||
 		c.PhaseTimeout <= 0 || c.PhaseTimeout > time.Minute {
 		return c, fmt.Errorf("KNOT_PHASE_TIMEOUT must be a duration in (0, 1m]")
+	}
+	for _, duration := range []struct {
+		name, fallback string
+		target         *time.Duration
+	}{
+		{"KNOT_REPAIR_INTERVAL", "1s", &c.RepairInterval},
+		{"KNOT_PEER_BACKOFF", "500ms", &c.PeerBackoff},
+		{"KNOT_COMPACT_INTERVAL", "5m", &c.CompactInterval},
+		{"KNOT_COMPACT_IDLE", "2s", &c.CompactIdle},
+	} {
+		v, err := time.ParseDuration(env(duration.name, duration.fallback))
+		if err != nil || v <= 0 {
+			return c, fmt.Errorf("%s must be a positive duration", duration.name)
+		}
+		*duration.target = v
+	}
+	if c.PeerBackoff > time.Minute {
+		return c, fmt.Errorf("KNOT_PEER_BACKOFF may not exceed 1m")
+	}
+	if c.RepairPage, err = strconv.Atoi(env("KNOT_REPAIR_PAGE", "16")); err != nil ||
+		c.RepairPage < 1 || c.RepairPage > 64 {
+		return c, fmt.Errorf("KNOT_REPAIR_PAGE must be between 1 and 64")
+	}
+	switch c.CompactMode = env("KNOT_COMPACT_MODE", "off"); c.CompactMode {
+	case "off", "ordinary", "key-order":
+	default:
+		return c, fmt.Errorf("KNOT_COMPACT_MODE must be off, ordinary, or key-order")
+	}
+	if c.CompactReserve, err = strconv.ParseUint(env("KNOT_COMPACT_RESERVE_BYTES", "268435456"), 10, 64); err != nil {
+		return c, fmt.Errorf("KNOT_COMPACT_RESERVE_BYTES: %w", err)
 	}
 	return c, nil
 }

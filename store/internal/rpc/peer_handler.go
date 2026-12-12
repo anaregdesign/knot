@@ -9,11 +9,11 @@ import (
 	"connectrpc.com/connect"
 	peerv1 "github.com/anaregdesign/knot/pb/knot/peer/v1"
 	"github.com/anaregdesign/knot/pb/knot/peer/v1/peerv1connect"
+	knotv1 "github.com/anaregdesign/knot/pb/knot/v1"
 	"github.com/anaregdesign/knot/store/internal/core"
 )
 
 type PeerHandler struct {
-	peerv1connect.UnimplementedPeerServiceHandler
 	Cluster string
 	Self    uint32
 	Members int
@@ -56,21 +56,37 @@ func (h PeerHandler) Query(ctx context.Context, req *connect.Request[peerv1.Quer
 }
 
 func (h PeerHandler) Apply(ctx context.Context, req *connect.Request[peerv1.ApplyRequest]) (*connect.Response[peerv1.ApplyResponse], error) {
-	if err := h.authorize(ctx, req.Msg.GetToken()); err != nil {
+	tag, err := h.install(ctx, req.Msg.GetToken(), req.Msg.GetKey(), req.Msg.GetEntry())
+	if err != nil {
 		return nil, err
 	}
-	key, err := decodeKey(req.Msg.GetKey())
+	return connect.NewResponse(&peerv1.ApplyResponse{Receipt: h.receipt(req.Msg.GetToken()), DurableTag: tag}), nil
+}
+
+func (h PeerHandler) Repair(ctx context.Context, req *connect.Request[peerv1.RepairRequest]) (*connect.Response[peerv1.RepairResponse], error) {
+	tag, err := h.install(ctx, req.Msg.GetToken(), req.Msg.GetKey(), req.Msg.GetEntry())
 	if err != nil {
-		return nil, rpcError(err)
+		return nil, err
 	}
-	entry, err := decodeEntry(req.Msg.GetEntry(), false)
+	return connect.NewResponse(&peerv1.RepairResponse{Receipt: h.receipt(req.Msg.GetToken()), DurableTag: tag}), nil
+}
+
+func (h PeerHandler) install(ctx context.Context, token *peerv1.Token, wireKey *knotv1.Key, wireEntry *peerv1.Entry) (uint64, error) {
+	if err := h.authorize(ctx, token); err != nil {
+		return 0, err
+	}
+	key, err := decodeKey(wireKey)
 	if err != nil {
-		return nil, rpcError(err)
+		return 0, rpcError(err)
+	}
+	entry, err := decodeEntry(wireEntry, false)
+	if err != nil {
+		return 0, rpcError(err)
 	}
 	floor, err := h.Local.Apply(ctx, key, entry)
 	if err != nil {
-		h.Log.Warn("peer apply failed", "error", err)
-		return nil, rpcError(err)
+		h.Log.Warn("peer install failed", "error", err)
+		return 0, rpcError(err)
 	}
-	return connect.NewResponse(&peerv1.ApplyResponse{Receipt: h.receipt(req.Msg.GetToken()), DurableTag: floor}), nil
+	return floor, nil
 }

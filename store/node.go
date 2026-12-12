@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/anaregdesign/knot/internal/transport"
+	"github.com/anaregdesign/knot/pb/knot/peer/v1/peerv1connect"
 	"github.com/anaregdesign/knot/store/internal/config"
 	"github.com/anaregdesign/knot/store/internal/core"
 	"github.com/anaregdesign/knot/store/internal/disk"
@@ -20,9 +21,12 @@ import (
 )
 
 type node struct {
-	db     *disk.DB
-	peers  []*rpc.PeerClient
-	server *http.Server
+	db         *disk.DB
+	peers      []*rpc.PeerClient
+	server     *http.Server
+	config     config.Config
+	log        *slog.Logger
+	foreground *activity
 }
 
 func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, error) {
@@ -46,7 +50,7 @@ func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, er
 	contacts := make([]core.Peer, len(c.Peers))
 	for i, endpoint := range c.Peers {
 		if uint32(i) != c.Member {
-			peers[i] = rpc.NewPeer(tlsConfig, c.Cluster, endpoint, c.Member, uint32(i))
+			peers[i] = rpc.NewPeer(tlsConfig, c.Cluster, endpoint, c.Member, uint32(i), c.PeerBackoff)
 			contacts[i] = peers[i]
 		}
 	}
@@ -59,18 +63,25 @@ func openNode(ctx context.Context, c config.Config, log *slog.Logger) (*node, er
 	peer := rpc.PeerHandler{Cluster: c.Cluster, Self: c.Member, Members: len(c.Peers), Local: db, Log: log}
 	mux.Handle(public.Handler())
 	mux.Handle(peer.Handler())
+	foreground := &activity{quietSince: time.Now()}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != peerv1connect.PeerServiceRepairProcedure {
+			defer foreground.begin()()
+		}
+		mux.ServeHTTP(w, r)
+	})
 
 	serverTLS := tlsConfig.Clone()
 	serverTLS.ClientCAs = tlsConfig.RootCAs
 	serverTLS.ClientAuth = tls.RequireAndVerifyClientCert
 	srv := &http.Server{
-		TLSConfig: serverTLS, Handler: rpc.WithIdentity(mux),
+		TLSConfig: serverTLS, Handler: rpc.WithIdentity(handler),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 30*time.Second + 2*c.PhaseTimeout, IdleTimeout: 90 * time.Second,
 		ErrorLog:    slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	return &node{db: db, peers: peers, server: srv}, nil
+	return &node{db: db, peers: peers, server: srv, config: c, log: log, foreground: foreground}, nil
 }
 
 func (n *node) close() error {
@@ -83,6 +94,13 @@ func (n *node) close() error {
 }
 
 func (n *node) serve(ctx context.Context, listener net.Listener) error {
+	background, stop := context.WithCancel(ctx)
+	worker := make(chan struct{})
+	go func() {
+		defer close(worker)
+		n.maintain(background)
+	}()
+	defer func() { stop(); <-worker }()
 	done := make(chan error, 1)
 	go func() { done <- n.server.ServeTLS(listener, "", "") }()
 	select {
